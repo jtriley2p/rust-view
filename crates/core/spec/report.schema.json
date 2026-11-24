@@ -6,7 +6,7 @@
   "additionalProperties": false,
   "required": ["version", "totals", "crates"],
   "properties": {
-    "version": { "description": "Schema version. Bumped on any breaking change.", "const": 6 },
+    "version": { "description": "Schema version. Bumped on any breaking change.", "const": 7 },
     "totals": { "description": "Sum over all crates.", "$ref": "#/$defs/totals" },
     "crates": { "type": "array", "items": { "$ref": "#/$defs/crate" } }
   },
@@ -87,7 +87,7 @@
       "additionalProperties": false,
       "required": [
         "path", "module", "root", "lines", "tests", "items", "functional",
-        "suppressions", "error_handling", "definitions", "imports", "reexports", "flows"
+        "suppressions", "error_handling", "definitions", "imports", "reexports", "flows", "shape"
       ],
       "properties": {
         "path": { "description": "Unique across the report; the key that `root` and the `file` fields in `imports`, `reexports`, and `flows` refer to.", "type": "string" },
@@ -102,7 +102,12 @@
         "definitions": { "description": "Named items in source order. Empty for a test file.", "type": "array", "items": { "$ref": "#/$defs/definition" } },
         "imports": { "type": "array", "items": { "$ref": "#/$defs/import" } },
         "reexports": { "type": "array", "items": { "$ref": "#/$defs/reexport" } },
-        "flows": { "description": "Data flow through the file's fns and conversion impls, in source order, then through the channel ends its types' fields hold. Empty for a test file.", "type": "array", "items": { "$ref": "#/$defs/flow" } }
+        "flows": { "description": "Data flow through the file's fns and conversion impls, in source order, then through the channel ends its types' fields hold. Empty for a test file.", "type": "array", "items": { "$ref": "#/$defs/flow" } },
+        "shape": {
+          "description": "The file's text with its content left out: one string per line, one character per column. A space is whitespace; any other character is the class of what is there: `k` keyword, `t` name in type position, `i` other identifier, `l` literal, `p` punctuation or bracket, `a` attribute, `d` doc comment, `c` comment. Tabs run to the next multiple of 4 columns; trailing whitespace is dropped.",
+          "type": "array",
+          "items": { "type": "string", "pattern": "^[ ktilpadc]*$" }
+        }
       }
     },
     "lines": {

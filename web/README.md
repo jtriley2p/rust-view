@@ -41,6 +41,9 @@ form of `-o -`). A workspace writes one report per crate; dropped together they 
   a node centres the slice on it; pinning one keeps it and its own slice drawn, and the node where it is on screen, as
   the focus moves.
 - `src/dependencies.tsx`: the external dependencies screen, a layered graph laid out by `elkjs`.
+- `src/squint.tsx`: the squint check screen: a file picked from the panel's tree of crates and directories, drawn as
+  the report's `shape` of it, a block per run of keyword, type, identifier, and so on, with none of its text. It opens
+  on the first crate's entry point.
 - `src/canvas.tsx`: the zooming, panning SVG canvas those three draw in. It can hold one drawing point still on screen.
 - `flint/`: the Flint design system's runtime files (tokens, fonts, component bundle). Styles in `src/app.css` use its
   tokens only.

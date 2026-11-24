@@ -18,7 +18,7 @@ The output format is specified by `spec/report.schema.json`; `spec/example.json`
 
 - Shape: `report -> crates[] -> files[]`, with `totals` on the report and on each crate.
 - Per file: `root`, `lines`, `tests`, `items`, `functional`, `suppressions`, `error_handling`,
-  `definitions`, `imports`, `reexports`, `flows`.
+  `definitions`, `imports`, `reexports`, `flows`, `shape`.
 - `root` names the file's target. Module paths repeat across a crate's targets (each has its own
   `crate`), so consumers key modules by root and module.
 - Per crate: `version`, `dependencies` (declared: name, req, kind, source), and `packages`
@@ -31,8 +31,11 @@ The output format is specified by `spec/report.schema.json`; `spec/example.json`
 - A flow is one fn, conversion impl, or channel-holding field, with the types it takes and
   gives. Consumers draw fns as nodes between types and slice the graph; the rules below stay
   in core.
-- Totals sum the per-file counts, plus a `files` count. Definitions, imports, re-exports, and
-  flows are not totalled.
+- A shape is the file's text with its content left out: a string per line, a class letter per
+  character. It costs about the source's size and holds no name or literal, so a report still
+  gives no code away. Consumers draw each run of a letter as a block.
+- Totals sum the per-file counts, plus a `files` count. Definitions, imports, re-exports,
+  flows, and shapes are not totalled.
 - Unknown keys are rejected; any shape change bumps `version`.
 - Dropped: test coverage, dead item count.
 
@@ -80,6 +83,13 @@ The output format is specified by `spec/report.schema.json`; `spec/example.json`
   flow. All are flagged `channel` and taken by `move`, so the two sides of a channel meet at
   `T`.
 
+- **Shape**: a space for whitespace, else the class of what is there. From the tokens: `k` a
+  strict keyword, `i` any other identifier, `l` a literal (`true` and `false` too), `p`
+  punctuation or a bracket, `a` a whole attribute, `d` a doc comment or `#[doc = ..]`. From the
+  syntax tree: `t` the last segment of a type's path, a bound's, or an `impl`'s trait. What no
+  token covers is `c`, a comment. Tabs run to the next multiple of 4 columns; trailing
+  whitespace is dropped. Test code is included.
+
 ## Worth knowing
 
 - **Macro-generated names are invisible.** Items written inside a call are seen; names a macro
@@ -104,6 +114,11 @@ The output format is specified by `spec/report.schema.json`; `spec/example.json`
   type, named by the path used to reach it, so one type can appear under two paths.
 - **Shared outside types are hubs.** `std::task::Context` and `std::fmt::Formatter` are taken
   by `&mut` in many signatures; consumers should not walk on through outside types.
+- **A shape's types are positions, not meanings.** A name is `t` where the grammar wants a type:
+  a declared name (`struct A`, `<T>`) and a path in an expression or pattern (`A::new()`,
+  `A { .. }`, `Some(x)`) are `i`. Macro arguments are not parsed, so types in them are `i` too.
+- **A shape is as wide as its characters.** A wide character is one column, a lifetime is a `p`
+  tick and an `i` name, and adjoining tokens of one class (`->`, `))`, `);`) are one run.
 - **Orphans are common.** Fixture files (e.g. trybuild's `tests/ui/*.rs`) are reported as
   `Orphan`; the CLI should treat them as warnings.
 - **`public` is the modifier, not reachability.** A `pub` item in a private module is `public`.

@@ -248,7 +248,19 @@ fn analyzes_a_crate() {
                     "end": "definition"
                 }
             ],
-            "flows": []
+            "flows": [],
+            "shape": [
+                "ddd ddddddddd dddddd",
+                "kkk iiiiip",
+                "kkk iiiiip",
+                "kkk iiip",
+                "",
+                "kkk kkk iiiiippiiiiip",
+                "kkk kkk iiiiippiiiiiiiiip",
+                "kkk kkk iiiiipppiiiiip iiiiipp",
+                "",
+                "kkk kkkk iiiiiipip p iiippiiiiiippttttttptp tttttpp"
+            ]
         })
     );
     assert_eq!(lib.module, "crate");
@@ -414,6 +426,9 @@ fn analyzes_a_crate() {
         }
     );
     assert!(roundtrip.imports.is_empty() && roundtrip.definitions.is_empty());
+    // Test code has a shape too, a line for each of the file's.
+    assert_eq!(roundtrip.shape.len(), ROUNDTRIP.lines().count());
+    assert_eq!(roundtrip.shape[3], "kk iiiiiiiiipp p");
     assert_eq!(
         (store.root.as_str(), roundtrip.root.as_str()),
         ("crates/core/src/lib.rs", "crates/core/tests/roundtrip.rs")

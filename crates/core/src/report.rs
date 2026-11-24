@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 use std::ops::AddAssign;
 
-pub const VERSION: u32 = 6;
+pub const VERSION: u32 = 7;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Report {
@@ -83,6 +83,9 @@ pub struct File {
     pub imports: Vec<Import>,
     pub reexports: Vec<Reexport>,
     pub flows: Vec<Flow>,
+    /// The file's text, line by line, with each character replaced by the class of what it is
+    /// part of.
+    pub shape: Vec<String>,
 }
 
 /// A named item other than a `mod`.
