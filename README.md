@@ -15,9 +15,9 @@ features:
 
 ![Overview Page screenshot](./assets/overview.webp)
 
-### type flow page
+### external dependencies page
 
-![Type Flow Page screenshot](./assets/type-flow.webp)
+![External Dependencies Page screenshot](./assets/ext-deps.webp)
 
 ## setup
 
