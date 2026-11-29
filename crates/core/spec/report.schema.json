@@ -6,7 +6,7 @@
   "additionalProperties": false,
   "required": ["version", "totals", "crates"],
   "properties": {
-    "version": { "description": "Schema version. Bumped on any breaking change.", "const": 9 },
+    "version": { "description": "Schema version. Bumped on any breaking change.", "const": 1 },
     "totals": { "description": "Sum over all crates.", "$ref": "#/$defs/totals" },
     "crates": { "type": "array", "items": { "$ref": "#/$defs/crate" } }
   },

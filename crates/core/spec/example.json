@@ -1,5 +1,5 @@
 {
-  "version": 9,
+  "version": 1,
   "totals": {
     "files": 7,
     "lines": { "code": 342, "test": 138, "doc": 31, "comment": 19, "blank": 82 },

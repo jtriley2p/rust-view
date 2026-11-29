@@ -1,6 +1,6 @@
 // Types and loading for the CLI's report (crates/core/spec/report.schema.json).
 
-export const VERSION = 9
+export const VERSION = 1
 
 /** Every count at zero: the shape reports are checked against and the seed for sums. */
 export const ZERO = {
