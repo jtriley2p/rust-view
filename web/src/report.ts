@@ -1,6 +1,6 @@
 // Types and loading for the CLI's report (crates/core/spec/report.schema.json).
 
-export const VERSION = 8
+export const VERSION = 9
 
 /** Every count at zero: the shape reports are checked against and the seed for sums. */
 export const ZERO = {
@@ -45,8 +45,6 @@ export type File = Omit<Totals, 'files'> & {
   imports: Import[]
   reexports: Reexport[]
   flows: Flow[]
-  /** The file's text, a string per line and a character per column: a space, or the class of what is there. */
-  shape: string[]
 }
 export type Dependency = {
   name: string
@@ -128,7 +126,6 @@ const named = (f: unknown): f is Json =>
   && each(f.imports, i => strings(i, 'module', 'file') && Array.isArray(i.names))
   && each(f.reexports, r => strings(r, 'name') && each(r.trace, place))
   && each(f.flows, x => strings(x, 'name', 'module', 'kind') && each(x.inputs, port) && each(x.outputs, port))
-  && Array.isArray(f.shape) && f.shape.every(line => typeof line === 'string')
 
 const versioned = (v: unknown) => isObject(v) && typeof v.name === 'string' && typeof v.version === 'string'
 const packaged = (p: unknown) =>

@@ -8,7 +8,6 @@ features:
 - a module tree & export/re-export display
 - a type flow graph (shows how functions transform types)
 - an external dependency graph
-- a squint check (shows a file's shape & token colors without its text)
 
 ## showcase
 
@@ -25,7 +24,7 @@ features:
 requires:
 
 - [rust](https://rustup.rs) (1.85+)
-- [bun](https://bun.sh) (only to build)
+- [bun](https://bun.sh)
 
 run:
 

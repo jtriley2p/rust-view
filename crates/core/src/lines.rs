@@ -63,7 +63,7 @@ fn mark(tokens: TokenStream, kinds: &mut [Kind]) {
 }
 
 /// A `[doc = ..]` group.
-pub(crate) fn is_doc(tt: &TokenTree) -> bool {
+fn is_doc(tt: &TokenTree) -> bool {
     let TokenTree::Group(g) = tt else {
         return false;
     };

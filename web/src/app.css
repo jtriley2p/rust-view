@@ -394,26 +394,6 @@
 .outline .leaf.muted { color: var(--ink-muted); }
 .outline .leaf[aria-current] { color: var(--ink); background: var(--tint-active); }
 
-/* ---------- squint check ---------- */
-/* a file as its shape: a column is `--cw` wide and a line two of them tall, the last part of it left clear */
-.squint { box-sizing: border-box; height: 100%; padding: var(--space-6); overflow: auto; }
-.squint .lines { content-visibility: auto; contain-intrinsic-block-size: auto calc(var(--rows) * 2 * var(--cw)); }
-.squint .line { box-sizing: border-box; display: flex; height: calc(2 * var(--cw)); padding-bottom: max(1px, var(--cw) / 2); }
-.squint i { flex: none; width: calc(var(--n) * var(--cw)); margin-left: calc(var(--g) * var(--cw)); }
-/* a class takes a colour, in the shape and on its key: code in the chart's, the names and marks between in ink */
-.q-k { background: var(--chart-3); }
-.q-t { background: var(--chart-1); }
-.q-i { background: var(--ink-muted); }
-.q-l { background: var(--chart-2); }
-.q-p { background: var(--ink-disabled); }
-.q-a { background: var(--chart-5); }
-.q-d { background: var(--success); }
-.q-c { background: var(--chart-4); }
-.swatches { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.swatches i { flex: none; width: var(--space-6); height: var(--space-2); }
-/* a file's line count sits at its row's end */
-.outline .count { margin-left: auto; padding-left: var(--space-3); color: var(--ink-subtle); }
-
 @media (prefers-reduced-motion: reduce) {
   .side-item, .sort, .fold, .seg label, .switch input::before, .kinds label, .pick, .outline button { transition: none; }
 }

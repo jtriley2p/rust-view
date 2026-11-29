@@ -7,7 +7,6 @@ import { Flow } from './flow'
 import { Items } from './items'
 import { Overview } from './overview'
 import { type Loaded, VERSION, describe, load, merge } from './report'
-import { Squint } from './squint'
 import { type Entry, STORED, list, read } from './store'
 
 const SCREENS = [
@@ -15,7 +14,6 @@ const SCREENS = [
   { id: 'items', label: 'Module items', main: 'main fill' },
   { id: 'flow', label: 'Type flow', main: 'main fill bleed' },
   { id: 'dependencies', label: 'External dependencies', main: 'main fill bleed' },
-  { id: 'squint', label: 'Squint check', main: 'main fill bleed' },
 ] as const
 type Screen = (typeof SCREENS)[number]
 
@@ -206,8 +204,6 @@ function App() {
           <Dependencies crates={crates} />
         ) : screen.id === 'flow' ? (
           <Flow crates={crates} />
-        ) : screen.id === 'squint' ? (
-          <Squint crates={crates} />
         ) : (
           <Items crates={crates} />
         )}

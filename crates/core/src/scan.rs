@@ -1,7 +1,7 @@
 //! Per-file facts gathered in one pass over the syntax tree.
 
+use crate::lines;
 use crate::report::{ItemKind, Metrics};
-use crate::{lines, shape};
 use proc_macro2::{Delimiter, TokenStream, TokenTree};
 use syn::punctuated::Punctuated;
 use syn::spanned::Spanned;
@@ -76,8 +76,6 @@ pub struct Scan {
     pub sigs: Vec<Sig>,
     pub fields: Vec<Field>,
     pub aliases: Vec<Alias>,
-    /// See [`shape::of`].
-    pub shape: Vec<String>,
 }
 
 /// A type as written, reduced to the paths it names. Pointers, slices, and arrays stand for the
@@ -219,7 +217,6 @@ pub fn scan(text: &str) -> syn::Result<Scan> {
     } else {
         v.visit_file(&file);
     }
-    v.out.shape = shape::of(text, tokens.clone(), &file);
     v.out.metrics.lines = lines::count(text, tokens, &v.tests);
     Ok(v.out)
 }
