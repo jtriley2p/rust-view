@@ -6,7 +6,7 @@
   "additionalProperties": false,
   "required": ["version", "totals", "crates"],
   "properties": {
-    "version": { "description": "Schema version. Bumped on any breaking change.", "const": 7 },
+    "version": { "description": "Schema version. Bumped on any breaking change.", "const": 8 },
     "totals": { "description": "Sum over all crates.", "$ref": "#/$defs/totals" },
     "crates": { "type": "array", "items": { "$ref": "#/$defs/crate" } }
   },
@@ -43,14 +43,30 @@
       }
     },
     "package": {
-      "description": "A resolved package, identified by `name` and `version`.",
+      "description": "A resolved package, identified by `name` and `version`, with what its manifest says of it.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["name", "version", "source", "dependencies"],
+      "required": [
+        "name", "version", "source", "description", "license", "authors", "keywords", "categories",
+        "repository", "homepage", "documentation", "features", "dependencies"
+      ],
       "properties": {
         "name": { "type": "string" },
         "version": { "description": "Resolved version.", "type": "string" },
         "source": { "enum": ["registry", "path", "git"] },
+        "description": { "type": ["string", "null"] },
+        "license": { "description": "SPDX license expression; null if none, or if the manifest names a license file instead.", "type": ["string", "null"] },
+        "authors": { "description": "As written, usually `Name <email>`.", "type": "array", "items": { "type": "string" } },
+        "keywords": { "type": "array", "items": { "type": "string" } },
+        "categories": { "description": "Category slugs.", "type": "array", "items": { "type": "string" } },
+        "repository": { "description": "URL as written; not checked.", "type": ["string", "null"] },
+        "homepage": { "description": "URL as written; not checked.", "type": ["string", "null"] },
+        "documentation": { "description": "URL as written; not checked.", "type": ["string", "null"] },
+        "features": {
+          "description": "Every declared feature, including the implicit one of an optional dependency, and whether the resolved graph enables it.",
+          "type": "object",
+          "additionalProperties": { "type": "boolean" }
+        },
         "dependencies": {
           "description": "Resolved dependencies, one entry per package and kind. Each names another entry in `packages`. Only workspace members have `dev` entries.",
           "type": "array",

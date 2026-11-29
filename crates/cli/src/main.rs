@@ -3,8 +3,9 @@
 
 use rust_view_core::report::{self, DepKind, DepSource, Dependency};
 use rust_view_core::{CrateInput, Report, Source, analyze};
+use serde::de::IgnoredAny;
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ffi::OsString;
 use std::io::{IsTerminal, Write};
 use std::path::{Path, PathBuf};
@@ -103,6 +104,20 @@ struct Package {
     manifest_path: PathBuf,
     dependencies: Vec<Dep>,
     targets: Vec<Target>,
+    description: Option<String>,
+    license: Option<String>,
+    #[serde(default)]
+    authors: Vec<String>,
+    #[serde(default)]
+    keywords: Vec<String>,
+    #[serde(default)]
+    categories: Vec<String>,
+    repository: Option<String>,
+    homepage: Option<String>,
+    documentation: Option<String>,
+    /// Declared features, by name.
+    #[serde(default)]
+    features: BTreeMap<String, IgnoredAny>,
 }
 
 #[derive(Deserialize)]
@@ -127,6 +142,9 @@ struct Resolve {
 struct Node {
     id: String,
     deps: Vec<NodeDep>,
+    /// The features enabled on the package.
+    #[serde(default)]
+    features: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -539,6 +557,19 @@ fn packages(root: &Package, meta: &Metadata) -> Vec<report::Package> {
             name: package.name.clone(),
             version: package.version.clone(),
             source: source(package.source.as_deref()),
+            description: package.description.clone(),
+            license: package.license.clone(),
+            authors: package.authors.clone(),
+            keywords: package.keywords.clone(),
+            categories: package.categories.clone(),
+            repository: package.repository.clone(),
+            homepage: package.homepage.clone(),
+            documentation: package.documentation.clone(),
+            features: package
+                .features
+                .keys()
+                .map(|f| (f.clone(), node.features.contains(f)))
+                .collect(),
             dependencies,
         });
     }

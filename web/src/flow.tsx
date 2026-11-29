@@ -1,7 +1,7 @@
 import ELK, { type ElkNode, type ElkPoint } from 'elkjs/lib/elk.bundled.js'
 import { type ReactNode, useEffect, useMemo, useState } from 'react'
 import { Canvas } from './canvas'
-import { Choice, DIRECTIONS } from './dependencies'
+import { Choice, DIRECTIONS, Fold } from './dependencies'
 import { Button, Input } from './flint'
 import { flip, press } from './items'
 import { type Crate, MODES, type Mode, type Place } from './report'
@@ -265,22 +265,6 @@ function Key({ kind, error = false, channel = false }: { kind?: Kind; error?: bo
       <path d={line} className={`${stroke}${error ? ' fl-g-dashed' : ''}`} />
       <path d={head} className={stroke} />
     </svg>
-  )
-}
-
-/** A panel section that opens under its heading. It starts closed. */
-function Fold({ title, children }: { title: string; children: ReactNode }) {
-  const [open, setOpen] = useState(false)
-  return (
-    <section>
-      <h2 className="heading">
-        <button type="button" className="fold" aria-expanded={open} onClick={() => setOpen(!open)}>
-          <span className="mark">{open ? '−' : '+'}</span>
-          {title}
-        </button>
-      </h2>
-      {open && children}
-    </section>
   )
 }
 

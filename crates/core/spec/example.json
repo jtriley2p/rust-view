@@ -1,5 +1,5 @@
 {
-  "version": 7,
+  "version": 8,
   "totals": {
     "files": 7,
     "lines": { "code": 342, "test": 138, "doc": 31, "comment": 19, "blank": 82 },
@@ -35,47 +35,125 @@
         { "name": "tempfile", "req": "3", "kind": "dev", "source": "registry" }
       ],
       "packages": [
-        { "name": "fastrand", "version": "2.4.1", "source": "registry", "dependencies": [] },
-        { "name": "kv-core", "version": "0.1.0", "source": "path", "dependencies": [
+        { "name": "fastrand", "version": "2.4.1", "source": "registry",
+          "description": "A simple and fast random number generator",
+          "license": "Apache-2.0 OR MIT", "authors": ["Stjepan Glavina <stjepang@gmail.com>"],
+          "keywords": ["simple", "fast", "rand", "random", "wyrand"], "categories": ["algorithms"],
+          "repository": "https://github.com/smol-rs/fastrand", "homepage": null, "documentation": null,
+          "features": { "alloc": true, "default": true, "js": false, "std": true },
+          "dependencies": [] },
+        { "name": "kv-core", "version": "0.1.0", "source": "path",
+          "description": "Embedded key-value store backed by a write-ahead log.",
+          "license": "MIT", "authors": ["Kv Authors <kv@example.com>"],
+          "keywords": ["key-value", "storage"], "categories": [],
+          "repository": "https://example.com/kv", "homepage": null, "documentation": null,
+          "features": {},
+          "dependencies": [
           { "name": "serde", "version": "1.0.229", "kind": "normal" },
           { "name": "thiserror", "version": "2.0.18", "kind": "normal" },
           { "name": "tempfile", "version": "3.27.0", "kind": "dev" }
         ] },
-        { "name": "once_cell", "version": "1.21.4", "source": "registry", "dependencies": [] },
-        { "name": "proc-macro2", "version": "1.0.107", "source": "registry", "dependencies": [
+        { "name": "once_cell", "version": "1.21.4", "source": "registry",
+          "description": "Single assignment cells and lazy values.",
+          "license": "MIT OR Apache-2.0", "authors": ["Aleksey Kladov <aleksey.kladov@gmail.com>"],
+          "keywords": ["lazy", "static"], "categories": ["rust-patterns", "memory-management"],
+          "repository": "https://github.com/matklad/once_cell", "homepage": null, "documentation": "https://docs.rs/once_cell",
+          "features": { "alloc": true, "atomic-polyfill": false, "critical-section": false, "default": false, "parking_lot": false, "portable-atomic": false, "race": true, "std": true, "unstable": false },
+          "dependencies": [] },
+        { "name": "proc-macro2", "version": "1.0.107", "source": "registry",
+          "description": "A substitute implementation of the compiler's `proc_macro` API to decouple token-based libraries from the procedural macro use case.",
+          "license": "MIT OR Apache-2.0", "authors": ["David Tolnay <dtolnay@gmail.com>", "Alex Crichton <alex@alexcrichton.com>"],
+          "keywords": ["macros", "syn"], "categories": ["development-tools::procedural-macro-helpers"],
+          "repository": "https://github.com/dtolnay/proc-macro2", "homepage": null, "documentation": "https://docs.rs/proc-macro2",
+          "features": { "default": true, "nightly": false, "proc-macro": true, "span-locations": false },
+          "dependencies": [
           { "name": "unicode-ident", "version": "1.0.27", "kind": "normal" }
         ] },
-        { "name": "quote", "version": "1.0.47", "source": "registry", "dependencies": [
+        { "name": "quote", "version": "1.0.47", "source": "registry",
+          "description": "Quasi-quoting macro quote!(...)",
+          "license": "MIT OR Apache-2.0", "authors": ["David Tolnay <dtolnay@gmail.com>"],
+          "keywords": ["macros", "syn"], "categories": ["development-tools::procedural-macro-helpers"],
+          "repository": "https://github.com/dtolnay/quote", "homepage": null, "documentation": "https://docs.rs/quote/",
+          "features": { "default": true, "proc-macro": true },
+          "dependencies": [
           { "name": "proc-macro2", "version": "1.0.107", "kind": "normal" }
         ] },
-        { "name": "serde", "version": "1.0.229", "source": "registry", "dependencies": [
+        { "name": "serde", "version": "1.0.229", "source": "registry",
+          "description": "A generic serialization/deserialization framework",
+          "license": "MIT OR Apache-2.0", "authors": ["Erick Tryzelaar <erick.tryzelaar@gmail.com>", "David Tolnay <dtolnay@gmail.com>"],
+          "keywords": ["serde", "serialization", "no_std"], "categories": ["encoding", "no-std", "no-std::no-alloc"],
+          "repository": "https://github.com/serde-rs/serde", "homepage": "https://serde.rs", "documentation": "https://docs.rs/serde",
+          "features": { "alloc": true, "default": true, "derive": true, "rc": false, "serde_derive": true, "std": true, "unstable": false },
+          "dependencies": [
           { "name": "serde_core", "version": "1.0.229", "kind": "normal" },
           { "name": "serde_derive", "version": "1.0.229", "kind": "normal" }
         ] },
-        { "name": "serde_core", "version": "1.0.229", "source": "registry", "dependencies": [] },
-        { "name": "serde_derive", "version": "1.0.229", "source": "registry", "dependencies": [
+        { "name": "serde_core", "version": "1.0.229", "source": "registry",
+          "description": "Serde traits only, with no support for derive -- use the `serde` crate instead",
+          "license": "MIT OR Apache-2.0", "authors": ["Erick Tryzelaar <erick.tryzelaar@gmail.com>", "David Tolnay <dtolnay@gmail.com>"],
+          "keywords": ["serde", "serialization", "no_std"], "categories": ["encoding", "no-std", "no-std::no-alloc"],
+          "repository": "https://github.com/serde-rs/serde", "homepage": "https://serde.rs", "documentation": "https://docs.rs/serde_core",
+          "features": { "alloc": true, "default": true, "rc": false, "result": true, "std": true, "unstable": false },
+          "dependencies": [] },
+        { "name": "serde_derive", "version": "1.0.229", "source": "registry",
+          "description": "Macros 1.1 implementation of #[derive(Serialize, Deserialize)]",
+          "license": "MIT OR Apache-2.0", "authors": ["Erick Tryzelaar <erick.tryzelaar@gmail.com>", "David Tolnay <dtolnay@gmail.com>"],
+          "keywords": ["serde", "serialization", "no_std", "derive"], "categories": ["no-std", "no-std::no-alloc"],
+          "repository": "https://github.com/serde-rs/serde", "homepage": "https://serde.rs", "documentation": "https://serde.rs/derive.html",
+          "features": { "default": true, "deserialize_in_place": false },
+          "dependencies": [
           { "name": "proc-macro2", "version": "1.0.107", "kind": "normal" },
           { "name": "quote", "version": "1.0.47", "kind": "normal" },
           { "name": "syn", "version": "3.0.10", "kind": "normal" }
         ] },
-        { "name": "syn", "version": "3.0.10", "source": "registry", "dependencies": [
+        { "name": "syn", "version": "3.0.10", "source": "registry",
+          "description": "Parser for Rust source code",
+          "license": "MIT OR Apache-2.0", "authors": ["David Tolnay <dtolnay@gmail.com>"],
+          "keywords": ["macros", "syn"], "categories": ["development-tools::procedural-macro-helpers", "parser-implementations"],
+          "repository": "https://github.com/dtolnay/syn", "homepage": null, "documentation": "https://docs.rs/syn",
+          "features": { "clone-impls": true, "default": false, "derive": true, "extra-traits": false, "fold": false, "full": false, "parsing": true, "printing": true, "proc-macro": true, "test": false, "visit": false, "visit-mut": false },
+          "dependencies": [
           { "name": "proc-macro2", "version": "1.0.107", "kind": "normal" },
           { "name": "quote", "version": "1.0.47", "kind": "normal" },
           { "name": "unicode-ident", "version": "1.0.27", "kind": "normal" }
         ] },
-        { "name": "tempfile", "version": "3.27.0", "source": "registry", "dependencies": [
+        { "name": "tempfile", "version": "3.27.0", "source": "registry",
+          "description": "A library for managing temporary files and directories.",
+          "license": "MIT OR Apache-2.0", "authors": ["Steven Allen <steven@stebalien.com>", "The Rust Project Developers", "Ashley Mannix <ashleymannix@live.com.au>", "Jason White <me@jasonwhite.io>"],
+          "keywords": ["tempfile", "tmpfile", "filesystem"], "categories": [],
+          "repository": "https://github.com/Stebalien/tempfile", "homepage": "https://stebalien.com/projects/tempfile-rs/", "documentation": "https://docs.rs/tempfile",
+          "features": { "default": true, "nightly": false },
+          "dependencies": [
           { "name": "fastrand", "version": "2.4.1", "kind": "normal" },
           { "name": "once_cell", "version": "1.21.4", "kind": "normal" }
         ] },
-        { "name": "thiserror", "version": "2.0.18", "source": "registry", "dependencies": [
+        { "name": "thiserror", "version": "2.0.18", "source": "registry",
+          "description": "derive(Error)",
+          "license": "MIT OR Apache-2.0", "authors": ["David Tolnay <dtolnay@gmail.com>"],
+          "keywords": ["error", "error-handling", "derive"], "categories": ["rust-patterns", "no-std"],
+          "repository": "https://github.com/dtolnay/thiserror", "homepage": null, "documentation": "https://docs.rs/thiserror",
+          "features": { "default": true, "std": true },
+          "dependencies": [
           { "name": "thiserror-impl", "version": "2.0.18", "kind": "normal" }
         ] },
-        { "name": "thiserror-impl", "version": "2.0.18", "source": "registry", "dependencies": [
+        { "name": "thiserror-impl", "version": "2.0.18", "source": "registry",
+          "description": "Implementation detail of the `thiserror` crate",
+          "license": "MIT OR Apache-2.0", "authors": ["David Tolnay <dtolnay@gmail.com>"],
+          "keywords": [], "categories": [],
+          "repository": "https://github.com/dtolnay/thiserror", "homepage": null, "documentation": null,
+          "features": {},
+          "dependencies": [
           { "name": "proc-macro2", "version": "1.0.107", "kind": "normal" },
           { "name": "quote", "version": "1.0.47", "kind": "normal" },
           { "name": "syn", "version": "3.0.10", "kind": "normal" }
         ] },
-        { "name": "unicode-ident", "version": "1.0.27", "source": "registry", "dependencies": [] }
+        { "name": "unicode-ident", "version": "1.0.27", "source": "registry",
+          "description": "Determine whether characters have the XID_Start or XID_Continue properties according to Unicode Standard Annex #31",
+          "license": "(MIT OR Apache-2.0) AND Unicode-3.0", "authors": ["David Tolnay <dtolnay@gmail.com>"],
+          "keywords": ["unicode", "xid"], "categories": ["development-tools::procedural-macro-helpers", "no-std", "no-std::no-alloc"],
+          "repository": "https://github.com/dtolnay/unicode-ident", "homepage": null, "documentation": "https://docs.rs/unicode-ident",
+          "features": {},
+          "dependencies": [] }
       ],
       "files": [
         {
@@ -867,77 +945,215 @@
         { "name": "anyhow", "req": "1", "kind": "normal", "source": "registry" }
       ],
       "packages": [
-        { "name": "anstyle", "version": "1.0.14", "source": "registry", "dependencies": [] },
-        { "name": "anyhow", "version": "1.0.103", "source": "registry", "dependencies": [] },
-        { "name": "clap", "version": "4.6.2", "source": "registry", "dependencies": [
+        { "name": "anstyle", "version": "1.0.14", "source": "registry",
+          "description": "ANSI text styling",
+          "license": "MIT OR Apache-2.0", "authors": [],
+          "keywords": ["ansi", "terminal", "color", "no_std"], "categories": ["command-line-interface"],
+          "repository": "https://github.com/rust-cli/anstyle.git", "homepage": null, "documentation": null,
+          "features": { "default": true, "std": true },
+          "dependencies": [] },
+        { "name": "anyhow", "version": "1.0.103", "source": "registry",
+          "description": "Flexible concrete Error type built on std::error::Error",
+          "license": "MIT OR Apache-2.0", "authors": ["David Tolnay <dtolnay@gmail.com>"],
+          "keywords": ["error", "error-handling"], "categories": ["rust-patterns", "no-std"],
+          "repository": "https://github.com/dtolnay/anyhow", "homepage": null, "documentation": "https://docs.rs/anyhow",
+          "features": { "backtrace": false, "default": true, "std": true },
+          "dependencies": [] },
+        { "name": "clap", "version": "4.6.2", "source": "registry",
+          "description": "A simple to use, efficient, and full-featured Command Line Argument Parser",
+          "license": "MIT OR Apache-2.0", "authors": [],
+          "keywords": ["argument", "cli", "arg", "parser", "parse"], "categories": ["command-line-interface"],
+          "repository": "https://github.com/clap-rs/clap", "homepage": null, "documentation": null,
+          "features": { "cargo": false, "color": false, "debug": false, "default": false, "deprecated": false, "derive": true, "env": false, "error-context": true, "help": true, "std": true, "string": false, "suggestions": true, "unicode": false, "unstable-derive-ui-tests": false, "unstable-doc": false, "unstable-ext": false, "unstable-markdown": false, "unstable-styles": false, "unstable-v5": false, "usage": true, "wrap_help": false },
+          "dependencies": [
           { "name": "clap_builder", "version": "4.6.2", "kind": "normal" },
           { "name": "clap_derive", "version": "4.6.2", "kind": "normal" }
         ] },
-        { "name": "clap_builder", "version": "4.6.2", "source": "registry", "dependencies": [
+        { "name": "clap_builder", "version": "4.6.2", "source": "registry",
+          "description": "A simple to use, efficient, and full-featured Command Line Argument Parser",
+          "license": "MIT OR Apache-2.0", "authors": [],
+          "keywords": ["argument", "cli", "arg", "parser", "parse"], "categories": ["command-line-interface"],
+          "repository": "https://github.com/clap-rs/clap", "homepage": null, "documentation": null,
+          "features": { "cargo": false, "color": false, "debug": false, "default": false, "deprecated": false, "env": false, "error-context": true, "help": true, "std": true, "string": false, "suggestions": true, "unicode": false, "unstable-doc": false, "unstable-ext": false, "unstable-styles": false, "unstable-v5": false, "usage": true, "wrap_help": false },
+          "dependencies": [
           { "name": "anstyle", "version": "1.0.14", "kind": "normal" },
           { "name": "clap_lex", "version": "1.1.0", "kind": "normal" },
           { "name": "strsim", "version": "0.11.1", "kind": "normal" }
         ] },
-        { "name": "clap_derive", "version": "4.6.2", "source": "registry", "dependencies": [
+        { "name": "clap_derive", "version": "4.6.2", "source": "registry",
+          "description": "Parse command line argument by defining a struct, derive crate.",
+          "license": "MIT OR Apache-2.0", "authors": [],
+          "keywords": ["clap", "cli", "parse", "derive", "proc_macro"], "categories": ["command-line-interface", "development-tools::procedural-macro-helpers"],
+          "repository": "https://github.com/clap-rs/clap", "homepage": null, "documentation": null,
+          "features": { "debug": false, "default": true, "deprecated": false, "raw-deprecated": false, "unstable-markdown": false, "unstable-v5": false },
+          "dependencies": [
           { "name": "heck", "version": "0.5.0", "kind": "normal" },
           { "name": "proc-macro2", "version": "1.0.107", "kind": "normal" },
           { "name": "quote", "version": "1.0.47", "kind": "normal" },
           { "name": "syn", "version": "2.0.119", "kind": "normal" }
         ] },
-        { "name": "clap_lex", "version": "1.1.0", "source": "registry", "dependencies": [] },
-        { "name": "fastrand", "version": "2.4.1", "source": "registry", "dependencies": [] },
-        { "name": "heck", "version": "0.5.0", "source": "registry", "dependencies": [] },
-        { "name": "kv-cli", "version": "0.1.0", "source": "path", "dependencies": [
+        { "name": "clap_lex", "version": "1.1.0", "source": "registry",
+          "description": "Minimal, flexible command line parser",
+          "license": "MIT OR Apache-2.0", "authors": [],
+          "keywords": ["argument", "cli", "arg", "parser", "parse"], "categories": ["command-line-interface"],
+          "repository": "https://github.com/clap-rs/clap", "homepage": null, "documentation": null,
+          "features": {},
+          "dependencies": [] },
+        { "name": "fastrand", "version": "2.4.1", "source": "registry",
+          "description": "A simple and fast random number generator",
+          "license": "Apache-2.0 OR MIT", "authors": ["Stjepan Glavina <stjepang@gmail.com>"],
+          "keywords": ["simple", "fast", "rand", "random", "wyrand"], "categories": ["algorithms"],
+          "repository": "https://github.com/smol-rs/fastrand", "homepage": null, "documentation": null,
+          "features": { "alloc": true, "default": true, "js": false, "std": true },
+          "dependencies": [] },
+        { "name": "heck", "version": "0.5.0", "source": "registry",
+          "description": "heck is a case conversion library.",
+          "license": "MIT OR Apache-2.0", "authors": [],
+          "keywords": ["string", "case", "camel", "snake", "unicode"], "categories": ["no-std"],
+          "repository": "https://github.com/withoutboats/heck", "homepage": null, "documentation": null,
+          "features": {},
+          "dependencies": [] },
+        { "name": "kv-cli", "version": "0.1.0", "source": "path",
+          "description": "Command line for the kv store.",
+          "license": "MIT", "authors": ["Kv Authors <kv@example.com>"],
+          "keywords": ["key-value", "cli"], "categories": [],
+          "repository": "https://example.com/kv", "homepage": null, "documentation": null,
+          "features": {},
+          "dependencies": [
           { "name": "kv-core", "version": "0.1.0", "kind": "normal" },
           { "name": "clap", "version": "4.6.2", "kind": "normal" },
           { "name": "anyhow", "version": "1.0.103", "kind": "normal" }
         ] },
-        { "name": "kv-core", "version": "0.1.0", "source": "path", "dependencies": [
+        { "name": "kv-core", "version": "0.1.0", "source": "path",
+          "description": "Embedded key-value store backed by a write-ahead log.",
+          "license": "MIT", "authors": ["Kv Authors <kv@example.com>"],
+          "keywords": ["key-value", "storage"], "categories": [],
+          "repository": "https://example.com/kv", "homepage": null, "documentation": null,
+          "features": {},
+          "dependencies": [
           { "name": "serde", "version": "1.0.229", "kind": "normal" },
           { "name": "thiserror", "version": "2.0.18", "kind": "normal" },
           { "name": "tempfile", "version": "3.27.0", "kind": "dev" }
         ] },
-        { "name": "once_cell", "version": "1.21.4", "source": "registry", "dependencies": [] },
-        { "name": "proc-macro2", "version": "1.0.107", "source": "registry", "dependencies": [
+        { "name": "once_cell", "version": "1.21.4", "source": "registry",
+          "description": "Single assignment cells and lazy values.",
+          "license": "MIT OR Apache-2.0", "authors": ["Aleksey Kladov <aleksey.kladov@gmail.com>"],
+          "keywords": ["lazy", "static"], "categories": ["rust-patterns", "memory-management"],
+          "repository": "https://github.com/matklad/once_cell", "homepage": null, "documentation": "https://docs.rs/once_cell",
+          "features": { "alloc": true, "atomic-polyfill": false, "critical-section": false, "default": false, "parking_lot": false, "portable-atomic": false, "race": true, "std": true, "unstable": false },
+          "dependencies": [] },
+        { "name": "proc-macro2", "version": "1.0.107", "source": "registry",
+          "description": "A substitute implementation of the compiler's `proc_macro` API to decouple token-based libraries from the procedural macro use case.",
+          "license": "MIT OR Apache-2.0", "authors": ["David Tolnay <dtolnay@gmail.com>", "Alex Crichton <alex@alexcrichton.com>"],
+          "keywords": ["macros", "syn"], "categories": ["development-tools::procedural-macro-helpers"],
+          "repository": "https://github.com/dtolnay/proc-macro2", "homepage": null, "documentation": "https://docs.rs/proc-macro2",
+          "features": { "default": true, "nightly": false, "proc-macro": true, "span-locations": false },
+          "dependencies": [
           { "name": "unicode-ident", "version": "1.0.27", "kind": "normal" }
         ] },
-        { "name": "quote", "version": "1.0.47", "source": "registry", "dependencies": [
+        { "name": "quote", "version": "1.0.47", "source": "registry",
+          "description": "Quasi-quoting macro quote!(...)",
+          "license": "MIT OR Apache-2.0", "authors": ["David Tolnay <dtolnay@gmail.com>"],
+          "keywords": ["macros", "syn"], "categories": ["development-tools::procedural-macro-helpers"],
+          "repository": "https://github.com/dtolnay/quote", "homepage": null, "documentation": "https://docs.rs/quote/",
+          "features": { "default": true, "proc-macro": true },
+          "dependencies": [
           { "name": "proc-macro2", "version": "1.0.107", "kind": "normal" }
         ] },
-        { "name": "serde", "version": "1.0.229", "source": "registry", "dependencies": [
+        { "name": "serde", "version": "1.0.229", "source": "registry",
+          "description": "A generic serialization/deserialization framework",
+          "license": "MIT OR Apache-2.0", "authors": ["Erick Tryzelaar <erick.tryzelaar@gmail.com>", "David Tolnay <dtolnay@gmail.com>"],
+          "keywords": ["serde", "serialization", "no_std"], "categories": ["encoding", "no-std", "no-std::no-alloc"],
+          "repository": "https://github.com/serde-rs/serde", "homepage": "https://serde.rs", "documentation": "https://docs.rs/serde",
+          "features": { "alloc": true, "default": true, "derive": true, "rc": false, "serde_derive": true, "std": true, "unstable": false },
+          "dependencies": [
           { "name": "serde_core", "version": "1.0.229", "kind": "normal" },
           { "name": "serde_derive", "version": "1.0.229", "kind": "normal" }
         ] },
-        { "name": "serde_core", "version": "1.0.229", "source": "registry", "dependencies": [] },
-        { "name": "serde_derive", "version": "1.0.229", "source": "registry", "dependencies": [
+        { "name": "serde_core", "version": "1.0.229", "source": "registry",
+          "description": "Serde traits only, with no support for derive -- use the `serde` crate instead",
+          "license": "MIT OR Apache-2.0", "authors": ["Erick Tryzelaar <erick.tryzelaar@gmail.com>", "David Tolnay <dtolnay@gmail.com>"],
+          "keywords": ["serde", "serialization", "no_std"], "categories": ["encoding", "no-std", "no-std::no-alloc"],
+          "repository": "https://github.com/serde-rs/serde", "homepage": "https://serde.rs", "documentation": "https://docs.rs/serde_core",
+          "features": { "alloc": true, "default": true, "rc": false, "result": true, "std": true, "unstable": false },
+          "dependencies": [] },
+        { "name": "serde_derive", "version": "1.0.229", "source": "registry",
+          "description": "Macros 1.1 implementation of #[derive(Serialize, Deserialize)]",
+          "license": "MIT OR Apache-2.0", "authors": ["Erick Tryzelaar <erick.tryzelaar@gmail.com>", "David Tolnay <dtolnay@gmail.com>"],
+          "keywords": ["serde", "serialization", "no_std", "derive"], "categories": ["no-std", "no-std::no-alloc"],
+          "repository": "https://github.com/serde-rs/serde", "homepage": "https://serde.rs", "documentation": "https://serde.rs/derive.html",
+          "features": { "default": true, "deserialize_in_place": false },
+          "dependencies": [
           { "name": "proc-macro2", "version": "1.0.107", "kind": "normal" },
           { "name": "quote", "version": "1.0.47", "kind": "normal" },
           { "name": "syn", "version": "3.0.10", "kind": "normal" }
         ] },
-        { "name": "strsim", "version": "0.11.1", "source": "registry", "dependencies": [] },
-        { "name": "syn", "version": "2.0.119", "source": "registry", "dependencies": [
+        { "name": "strsim", "version": "0.11.1", "source": "registry",
+          "description": "Implementations of string similarity metrics. Includes Hamming, Levenshtein,\nOSA, Damerau-Levenshtein, Jaro, Jaro-Winkler, and Sørensen-Dice.\n",
+          "license": "MIT", "authors": ["Danny Guo <danny@dannyguo.com>", "maxbachmann <oss@maxbachmann.de>"],
+          "keywords": ["string", "similarity", "Hamming", "Levenshtein", "Jaro"], "categories": ["text-processing"],
+          "repository": "https://github.com/rapidfuzz/strsim-rs", "homepage": "https://github.com/rapidfuzz/strsim-rs", "documentation": "https://docs.rs/strsim/",
+          "features": {},
+          "dependencies": [] },
+        { "name": "syn", "version": "2.0.119", "source": "registry",
+          "description": "Parser for Rust source code",
+          "license": "MIT OR Apache-2.0", "authors": ["David Tolnay <dtolnay@gmail.com>"],
+          "keywords": ["macros", "syn"], "categories": ["development-tools::procedural-macro-helpers", "parser-implementations"],
+          "repository": "https://github.com/dtolnay/syn", "homepage": null, "documentation": "https://docs.rs/syn",
+          "features": { "clone-impls": true, "default": true, "derive": true, "extra-traits": false, "fold": false, "full": true, "parsing": true, "printing": true, "proc-macro": true, "test": false, "visit": false, "visit-mut": false },
+          "dependencies": [
           { "name": "proc-macro2", "version": "1.0.107", "kind": "normal" },
           { "name": "quote", "version": "1.0.47", "kind": "normal" },
           { "name": "unicode-ident", "version": "1.0.27", "kind": "normal" }
         ] },
-        { "name": "syn", "version": "3.0.10", "source": "registry", "dependencies": [
+        { "name": "syn", "version": "3.0.10", "source": "registry",
+          "description": "Parser for Rust source code",
+          "license": "MIT OR Apache-2.0", "authors": ["David Tolnay <dtolnay@gmail.com>"],
+          "keywords": ["macros", "syn"], "categories": ["development-tools::procedural-macro-helpers", "parser-implementations"],
+          "repository": "https://github.com/dtolnay/syn", "homepage": null, "documentation": "https://docs.rs/syn",
+          "features": { "clone-impls": true, "default": false, "derive": true, "extra-traits": false, "fold": false, "full": false, "parsing": true, "printing": true, "proc-macro": true, "test": false, "visit": false, "visit-mut": false },
+          "dependencies": [
           { "name": "proc-macro2", "version": "1.0.107", "kind": "normal" },
           { "name": "quote", "version": "1.0.47", "kind": "normal" },
           { "name": "unicode-ident", "version": "1.0.27", "kind": "normal" }
         ] },
-        { "name": "tempfile", "version": "3.27.0", "source": "registry", "dependencies": [
+        { "name": "tempfile", "version": "3.27.0", "source": "registry",
+          "description": "A library for managing temporary files and directories.",
+          "license": "MIT OR Apache-2.0", "authors": ["Steven Allen <steven@stebalien.com>", "The Rust Project Developers", "Ashley Mannix <ashleymannix@live.com.au>", "Jason White <me@jasonwhite.io>"],
+          "keywords": ["tempfile", "tmpfile", "filesystem"], "categories": [],
+          "repository": "https://github.com/Stebalien/tempfile", "homepage": "https://stebalien.com/projects/tempfile-rs/", "documentation": "https://docs.rs/tempfile",
+          "features": { "default": true, "nightly": false },
+          "dependencies": [
           { "name": "fastrand", "version": "2.4.1", "kind": "normal" },
           { "name": "once_cell", "version": "1.21.4", "kind": "normal" }
         ] },
-        { "name": "thiserror", "version": "2.0.18", "source": "registry", "dependencies": [
+        { "name": "thiserror", "version": "2.0.18", "source": "registry",
+          "description": "derive(Error)",
+          "license": "MIT OR Apache-2.0", "authors": ["David Tolnay <dtolnay@gmail.com>"],
+          "keywords": ["error", "error-handling", "derive"], "categories": ["rust-patterns", "no-std"],
+          "repository": "https://github.com/dtolnay/thiserror", "homepage": null, "documentation": "https://docs.rs/thiserror",
+          "features": { "default": true, "std": true },
+          "dependencies": [
           { "name": "thiserror-impl", "version": "2.0.18", "kind": "normal" }
         ] },
-        { "name": "thiserror-impl", "version": "2.0.18", "source": "registry", "dependencies": [
+        { "name": "thiserror-impl", "version": "2.0.18", "source": "registry",
+          "description": "Implementation detail of the `thiserror` crate",
+          "license": "MIT OR Apache-2.0", "authors": ["David Tolnay <dtolnay@gmail.com>"],
+          "keywords": [], "categories": [],
+          "repository": "https://github.com/dtolnay/thiserror", "homepage": null, "documentation": null,
+          "features": {},
+          "dependencies": [
           { "name": "proc-macro2", "version": "1.0.107", "kind": "normal" },
           { "name": "quote", "version": "1.0.47", "kind": "normal" },
           { "name": "syn", "version": "3.0.10", "kind": "normal" }
         ] },
-        { "name": "unicode-ident", "version": "1.0.27", "source": "registry", "dependencies": [] }
+        { "name": "unicode-ident", "version": "1.0.27", "source": "registry",
+          "description": "Determine whether characters have the XID_Start or XID_Continue properties according to Unicode Standard Annex #31",
+          "license": "(MIT OR Apache-2.0) AND Unicode-3.0", "authors": ["David Tolnay <dtolnay@gmail.com>"],
+          "keywords": ["unicode", "xid"], "categories": ["development-tools::procedural-macro-helpers", "no-std", "no-std::no-alloc"],
+          "repository": "https://github.com/dtolnay/unicode-ident", "homepage": null, "documentation": "https://docs.rs/unicode-ident",
+          "features": {},
+          "dependencies": [] }
       ],
       "files": [
         {

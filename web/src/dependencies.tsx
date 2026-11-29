@@ -1,9 +1,9 @@
 import ELK, { type ElkEdgeSection, type ElkNode, type ElkPoint } from 'elkjs/lib/elk.bundled.js'
-import { useEffect, useMemo, useState } from 'react'
+import { type ReactNode, useEffect, useMemo, useState } from 'react'
 import { Canvas } from './canvas'
-import { Button } from './flint'
+import { Tag } from './flint'
 import { Switch } from './items'
-import type { Crate } from './report'
+import type { Crate, Package } from './report'
 
 const elk = new ELK()
 
@@ -25,8 +25,13 @@ const PAD = 12
 const CHEVRON = [6, 4] as const
 /** Edge strokes, weakest to strongest. */
 const TIERS = ['fl-g-grid', 'fl-g-edge', 'fl-g-subject']
+const LINKS = [
+  ['repository', 'Repository'],
+  ['homepage', 'Homepage'],
+  ['documentation', 'Documentation'],
+] as const
 
-type Node = { id: string; name: string; version: string; label: string; depth: number; out: Set<string> }
+type Node = { id: string; name: string; version: string; label: string; depth: number; out: Set<string>; pkg: Package }
 type Box = { id: string; x: number; y: number; width: number }
 type Layout = { width: number; height: number; boxes: Box[]; edges: { from: string; to: string; d: string }[] }
 
@@ -38,7 +43,7 @@ const merge = (crates: Crate[]): Map<string, Node> => {
   const names = new Map<string, Set<string>>()
   for (const p of crates.flatMap(c => c.packages)) {
     const id = key(p)
-    const node = nodes.get(id) ?? { id, name: p.name, version: p.version, label: p.name, depth: Infinity, out: new Set() }
+    const node = nodes.get(id) ?? { id, name: p.name, version: p.version, label: p.name, depth: Infinity, out: new Set(), pkg: p }
     p.dependencies.forEach(d => node.out.add(key(d)))
     nodes.set(id, node)
     names.set(p.name, (names.get(p.name) ?? new Set()).add(p.version))
@@ -100,6 +105,78 @@ export function Choice<T extends string>({ legend, options, value, onChange }: {
         ))}
       </div>
     </fieldset>
+  )
+}
+
+/** A panel section that opens under its heading. It starts closed unless `open`. */
+export function Fold({ title, open = false, children }: { title: string; open?: boolean; children: ReactNode }) {
+  const [on, setOn] = useState(open)
+  return (
+    <section>
+      <h2 className="heading">
+        <button type="button" className="fold" aria-expanded={on} onClick={() => setOn(!on)}>
+          <span className="mark">{on ? '−' : '+'}</span>
+          {title}
+        </button>
+      </h2>
+      {on && children}
+    </section>
+  )
+}
+
+/** What a package's manifest says of it. A part the manifest leaves out is not drawn. */
+function Manifest({ pkg }: { pkg: Package }) {
+  const authors = pkg.authors.map(a => a.replace(/\s*<[^>]*>/, '').trim()).filter(Boolean)
+  const tags = [...new Set([...pkg.keywords, ...pkg.categories])]
+  // Enabled features lead; each half keeps the report's name order.
+  const features = Object.entries(pkg.features).sort(([, a], [, b]) => Number(b) - Number(a))
+  const links = LINKS.map(([key, label]) => ({ label, url: pkg[key] ?? '' }))
+    .filter((l, i, all) => /^https?:\/\//i.test(l.url) && all.findIndex(o => o.url === l.url) === i)
+  return (
+    <>
+      <div>
+        <div className="heading name">{pkg.name}</div>
+        <div className="code muted">{pkg.version}</div>
+      </div>
+      {authors.length > 0 && <p className="small muted">{authors.join(', ')}</p>}
+      {tags.length > 0 && (
+        <div className="field">
+          <span className="label">Tags</span>
+          <div className="row tags">
+            {tags.map(t => <Tag key={t}>{t}</Tag>)}
+          </div>
+        </div>
+      )}
+      {pkg.description && <p className="small">{pkg.description}</p>}
+      {pkg.license && (
+        <div className="field">
+          <span className="label">License</span>
+          <span className="code">{pkg.license}</span>
+        </div>
+      )}
+      {features.length > 0 && (
+        <div className="field">
+          <span className="between">
+            <span className="label">Features</span>
+            <span className="code">{features.filter(([, on]) => on).length} of {features.length} active</span>
+          </span>
+          <ul className="features code" tabIndex={0} aria-label="Features, active first">
+            {features.map(([name, on]) => (
+              <li key={name} className={on ? undefined : 'off'} title={on ? undefined : 'Not active'}>{name}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {links.length > 0 && (
+        <ul className="plain links small">
+          {links.map(l => (
+            <li key={l.label}>
+              <a href={l.url} target="_blank" rel="noreferrer">{l.label}</a>
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
   )
 }
 
@@ -249,20 +326,13 @@ export function Dependencies({ crates }: { crates: Crate[] }) {
         <section aria-live="polite">
           <h2 className="label">Focused package</h2>
           {focus ? (
-            <>
-              <div>
-                <div className="heading name">{focus.name}</div>
-                <div className="code muted">{focus.version}</div>
-              </div>
-              <Button size="sm" onClick={() => setPicked(null)}>Clear focus</Button>
-            </>
+            <Manifest pkg={focus.pkg} />
           ) : (
             <p className="small muted">Select a package in the graph to focus it and what it depends on.</p>
           )}
         </section>
 
-        <section>
-          <h2 className="heading">Filter</h2>
+        <Fold title="Filter" open>
           <label className="field">
             <span className="between">
               <span className="label">Max depth</span>
@@ -283,13 +353,12 @@ export function Dependencies({ crates }: { crates: Crate[] }) {
             {shown.size} of {nodes.size} packages shown.
             {!cross && ' Links run only from a loaded crate or one layer deeper.'}
           </p>
-        </section>
+        </Fold>
 
-        <section>
-          <h2 className="heading">Format</h2>
+        <Fold title="Format" open>
           <Choice legend="Direction" options={DIRECTIONS} value={direction} onChange={setDirection} />
           <Choice legend="Edge routing" options={ROUTINGS} value={routing} onChange={setRouting} />
-        </section>
+        </Fold>
       </aside>
     </>
   )

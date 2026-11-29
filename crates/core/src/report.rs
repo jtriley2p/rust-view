@@ -1,9 +1,10 @@
 //! Report types; the serialized form is specified by `spec/report.schema.json`.
 
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::ops::AddAssign;
 
-pub const VERSION: u32 = 7;
+pub const VERSION: u32 = 8;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Report {
@@ -31,12 +32,22 @@ pub struct Dependency {
     pub source: DepSource,
 }
 
-/// A node of a crate's resolved dependency graph.
+/// A node of a crate's resolved dependency graph, with what its manifest says of it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Package {
     pub name: String,
     pub version: String,
     pub source: DepSource,
+    pub description: Option<String>,
+    pub license: Option<String>,
+    pub authors: Vec<String>,
+    pub keywords: Vec<String>,
+    pub categories: Vec<String>,
+    pub repository: Option<String>,
+    pub homepage: Option<String>,
+    pub documentation: Option<String>,
+    /// Every declared feature, and whether the resolved graph enables it.
+    pub features: BTreeMap<String, bool>,
     pub dependencies: Vec<PackageDep>,
 }
 

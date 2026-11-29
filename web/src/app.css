@@ -185,7 +185,25 @@
 .panel section + section { border-top: var(--border-1) solid var(--stroke-subtle); }
 .panel :is(h2, p) { margin: 0; }
 .panel h2.label { color: var(--ink-subtle); }
-.panel .name { overflow-wrap: anywhere; }
+.panel .name { font-size: 20px; overflow-wrap: anywhere; }
+/* a focused package's manifest: a long tag wraps, and a long feature list scrolls in place in boxes edged in their ink */
+.tags .fl-tag { height: auto; min-height: 22px; white-space: normal; overflow-wrap: anywhere; }
+.features {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  max-height: 184px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+.features li { padding: 0 var(--space-2); border: var(--border-1) solid currentColor; }
+.features .off { color: var(--ink-subtle); }
+.features:focus-visible, .links a:focus-visible { outline: var(--border-2) solid var(--focus); outline-offset: 2px; }
+.links a { color: var(--ink); text-underline-offset: 3px; }
+.links a:hover { color: var(--ink-bright); }
 /* a switch on its own row: the label leads and the switch sits at the row's end */
 .panel section > .switch { justify-self: stretch; justify-content: space-between; }
 /* a section that folds: its whole heading is the button */

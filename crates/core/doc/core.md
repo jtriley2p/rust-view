@@ -24,6 +24,9 @@ The output format is specified by `spec/report.schema.json`; `spec/example.json`
 - Per crate: `version`, `dependencies` (declared: name, req, kind, source), and `packages`
   (resolved: the crate plus everything it transitively depends on, each with name, version,
   source, and edges by name, version, and kind).
+- A package also carries what its manifest says of it, as written: `description`, `license`,
+  `authors`, `keywords`, `categories`, `repository`, `homepage`, `documentation`, and `features`
+  (every declared feature, and whether the resolved graph enables it).
 - Each report carries its crate's whole closure, so one report draws a full graph; consumers
   merge packages across reports by name and version.
 - Counts, plus names where a consumer needs them to connect things (`definitions`, `imports`,
@@ -129,6 +132,10 @@ The output format is specified by `spec/report.schema.json`; `spec/example.json`
 - **`packages` is as cargo resolves it**: every platform's dependencies, default features of
   the workspace, and dev-dependencies of workspace members only (so a path dependency brings its
   dev-dependencies along). It is empty when resolution fails, e.g. offline with a cold cache.
+- **A package's enabled features are the workspace's union**: what any member, platform, or
+  dependency kind turns on, so one build may enable fewer.
+- **Package URLs are unchecked text** from a third party's manifest; consumers link only the
+  `http(s)` ones.
 - **Packages are keyed by name and version.** The same name and version from two sources
   (a registry crate patched by a git fork) collapse into one.
 - **syn is 3.x.**

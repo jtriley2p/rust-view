@@ -148,22 +148,43 @@ fn analyzes_a_crate() {
         kind: DepKind::Normal,
         source: DepSource::Registry,
     }];
+    let package = |name: &str, version: &str, source, dependencies| Package {
+        name: name.into(),
+        version: version.into(),
+        source,
+        description: None,
+        license: None,
+        authors: vec![],
+        keywords: vec![],
+        categories: vec![],
+        repository: None,
+        homepage: None,
+        documentation: None,
+        features: Default::default(),
+        dependencies,
+    };
     let packages = vec![
-        Package {
-            name: "kv-core".into(),
-            version: "0.1.0".into(),
-            source: DepSource::Path,
-            dependencies: vec![PackageDep {
+        package(
+            "kv-core",
+            "0.1.0",
+            DepSource::Path,
+            vec![PackageDep {
                 name: "serde".into(),
                 version: "1.0.229".into(),
                 kind: DepKind::Normal,
             }],
-        },
+        ),
         Package {
-            name: "serde".into(),
-            version: "1.0.229".into(),
-            source: DepSource::Registry,
-            dependencies: vec![],
+            description: Some("A generic serialization/deserialization framework".into()),
+            license: Some("MIT OR Apache-2.0".into()),
+            authors: vec!["David Tolnay <dtolnay@gmail.com>".into()],
+            keywords: vec!["serde".into()],
+            categories: vec!["encoding".into()],
+            repository: Some("https://github.com/serde-rs/serde".into()),
+            homepage: Some("https://serde.rs".into()),
+            documentation: Some("https://docs.rs/serde".into()),
+            features: [("derive".into(), false), ("std".into(), true)].into(),
+            ..package("serde", "1.0.229", DepSource::Registry, vec![])
         },
     ];
     let analysis = analyze(&[CrateInput {

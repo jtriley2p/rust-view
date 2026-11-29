@@ -1,6 +1,6 @@
 // Types and loading for the CLI's report (crates/core/spec/report.schema.json).
 
-export const VERSION = 7
+export const VERSION = 8
 
 /** Every count at zero: the shape reports are checked against and the seed for sums. */
 export const ZERO = {
@@ -54,11 +54,24 @@ export type Dependency = {
   kind: 'normal' | 'dev' | 'build'
   source: 'registry' | 'path' | 'git'
 }
-/** A node of a crate's resolved dependency graph; `dependencies` name other packages of the same crate. */
+/**
+ * A node of a crate's resolved dependency graph, with what its manifest says of it. `dependencies` name other
+ * packages of the same crate, and `features` maps every declared feature to whether the graph enables it.
+ */
 export type Package = {
   name: string
   version: string
   source: Dependency['source']
+  description: string | null
+  license: string | null
+  authors: string[]
+  keywords: string[]
+  categories: string[]
+  /** The URLs are as a third party wrote them; link only an http(s) one. */
+  repository: string | null
+  homepage: string | null
+  documentation: string | null
+  features: Record<string, boolean>
   dependencies: { name: string; version: string; kind: Dependency['kind'] }[]
 }
 export type Crate = {
@@ -118,6 +131,9 @@ const named = (f: unknown): f is Json =>
   && Array.isArray(f.shape) && f.shape.every(line => typeof line === 'string')
 
 const versioned = (v: unknown) => isObject(v) && typeof v.name === 'string' && typeof v.version === 'string'
+const packaged = (p: unknown) =>
+  isObject(p) && versioned(p) && each(p.dependencies, versioned)
+  && [p.authors, p.keywords, p.categories].every(Array.isArray) && isObject(p.features)
 
 /** The crates of one parsed report, or the first place it departs from the schema. */
 const crates = (file: string, report: unknown): Crate[] | LoadError => {
@@ -136,7 +152,7 @@ const crates = (file: string, report: unknown): Crate[] | LoadError => {
         })
         .find(Boolean)
       ?? c.packages
-        .map((p, j) => (versioned(p) && Array.isArray(p.dependencies) && p.dependencies.every(versioned) ? null : `${at}.packages[${j}]`))
+        .map((p, j) => (packaged(p) ? null : `${at}.packages[${j}]`))
         .find(Boolean)
     if (bad) return { kind: 'shape', file, at: bad }
   }

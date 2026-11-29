@@ -80,6 +80,22 @@ fn packages_are_the_resolved_closure() {
 }
 
 #[test]
+fn packages_carry_their_manifest() {
+    let reports = reports(".");
+    let packages = &reports[0].crates[0].packages;
+    let Some(syn) = packages.iter().find(|p| p.name == "syn") else {
+        panic!("{packages:#?}")
+    };
+    assert!(syn.description.is_some() && syn.license.is_some() && syn.repository.is_some());
+    assert!(!syn.authors.is_empty() && !syn.keywords.is_empty() && !syn.categories.is_empty());
+    // `rust-view-core` asks for `full`, and nothing asks for `test`.
+    assert_eq!(
+        (syn.features.get("full"), syn.features.get("test")),
+        (Some(&true), Some(&false))
+    );
+}
+
+#[test]
 fn crate_reports_itself() {
     assert_eq!(names(&reports(".")), ["rust-view-cli"]);
     assert_eq!(names(&reports("../core/Cargo.toml")), ["rust-view-core"]);
