@@ -108,8 +108,13 @@ export function Choice<T extends string>({ legend, options, value, onChange }: {
   )
 }
 
-/** A panel section that opens under its heading. It starts closed unless `open`. */
-export function Fold({ title, open = false, children }: { title: string; open?: boolean; children: ReactNode }) {
+/** A panel section that opens under its heading. It starts closed unless `open`. A `count` sits at the heading's end. */
+export function Fold({ title, count, open = false, children }: {
+  title: string
+  count?: number
+  open?: boolean
+  children: ReactNode
+}) {
   const [on, setOn] = useState(open)
   return (
     <section>
@@ -117,6 +122,7 @@ export function Fold({ title, open = false, children }: { title: string; open?: 
         <button type="button" className="fold" aria-expanded={on} onClick={() => setOn(!on)}>
           <span className="mark">{on ? '−' : '+'}</span>
           {title}
+          {count !== undefined && <span className="code muted count">{count}</span>}
         </button>
       </h2>
       {on && children}
@@ -177,6 +183,25 @@ function Manifest({ pkg }: { pkg: Package }) {
         </ul>
       )}
     </>
+  )
+}
+
+/** A folded list of packages by name. Picking one moves the focus to it. */
+function Packages({ title, of, onPick }: { title: string; of: Node[]; onPick: (n: Node) => void }) {
+  return (
+    <Fold title={title} count={of.length}>
+      {of.length === 0 ? <p className="small muted">None.</p> : (
+        <ul className="picks">
+          {[...of].sort((a, b) => a.id.localeCompare(b.id)).map(n => (
+            <li key={n.id}>
+              <button type="button" className="pick" onClick={() => onPick(n)}>
+                <span className="code">{n.name} <span className="muted">{n.version}</span></span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Fold>
   )
 }
 
@@ -254,6 +279,13 @@ export function Dependencies({ crates }: { crates: Crate[] }) {
     return seen
   }, [focus, shown])
 
+  /** The focused package's direct neighbours in the whole graph, whatever the filter leaves on screen. */
+  const [dependents, dependencies] = useMemo(() => {
+    const all = [...nodes.values()]
+    const out = nodes.get(focus?.id ?? '')?.out
+    return focus && out ? [all.filter(n => n.out.has(focus.id)), all.filter(n => out.has(n.id))] : [[], []]
+  }, [focus, nodes])
+
   if (nodes.size === 0) {
     return (
       <p className="body muted">
@@ -267,6 +299,11 @@ export function Dependencies({ crates }: { crates: Crate[] }) {
   const tier = (e: { from: string; to: string }) =>
     !focus ? 1 : e.from === focus.id || e.to === focus.id ? 2 : downstream.has(e.from) ? 1 : 0
   const toggle = (id: string) => setPicked(id === focus?.id ? null : id)
+  /** Focuses a package, deepening the filter as far as it takes to show it. */
+  const reveal = (n: Node) => {
+    if (n.depth > depth) setLimit(n.depth >= max ? null : n.depth)
+    setPicked(n.id)
+  }
 
   return (
     <>
@@ -331,6 +368,9 @@ export function Dependencies({ crates }: { crates: Crate[] }) {
             <p className="small muted">Select a package in the graph to focus it and what it depends on.</p>
           )}
         </section>
+
+        {focus && <Packages title="Dependents" of={dependents} onPick={reveal} />}
+        {focus && <Packages title="Dependencies" of={dependencies} onPick={reveal} />}
 
         <Fold title="Filter" open>
           <label className="field">
