@@ -25,8 +25,8 @@ export type Definition = { name: string; kind: Kind; module: string; public: boo
 export type Import = { module: string; file: string; names: string[] }
 /** A name in a module; `file` is null outside the crate. */
 export type Place = { module: string; file: string | null; name: string }
-/** A `pub use` name. The first hop of `trace` is where it is taken from. */
-export type Reexport = { name: string; trace: Place[] }
+/** A `pub use` name. The first hop of `trace` is where it is taken from; `end` is how the last one ends. */
+export type Reexport = { name: string; trace: Place[]; end: 'definition' | 'external' | 'unresolved' }
 export const MODES = ['move', 'read', 'mut'] as const
 export type Mode = (typeof MODES)[number]
 /** A type a flow takes or gives, and how: by value, by `&`, or by `&mut`. */
@@ -124,7 +124,7 @@ const named = (f: unknown): f is Json =>
   && strings(f, 'path', 'module', 'root')
   && each(f.definitions, d => strings(d, 'name', 'kind', 'module') && typeof d.public === 'boolean')
   && each(f.imports, i => strings(i, 'module', 'file') && Array.isArray(i.names))
-  && each(f.reexports, r => strings(r, 'name') && each(r.trace, place))
+  && each(f.reexports, r => strings(r, 'name', 'end') && each(r.trace, place))
   && each(f.flows, x => strings(x, 'name', 'module', 'kind') && each(x.inputs, port) && each(x.outputs, port))
 
 const versioned = (v: unknown) => isObject(v) && typeof v.name === 'string' && typeof v.version === 'string'

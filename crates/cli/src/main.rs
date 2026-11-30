@@ -533,24 +533,26 @@ fn packages(root: &Package, meta: &Metadata) -> Vec<report::Package> {
             let Some(target) = by_id.get(dep.pkg.as_str()) else {
                 continue;
             };
-            if seen.insert(&dep.pkg) {
-                queue.push(&dep.pkg);
-            }
-            // One entry per kind; a kind repeats when it is declared for several targets.
+            // One entry per kind; a kind repeats when it is declared for several targets. Only
+            // `root`'s own dev-dependencies are part of its graph, not another member's.
             let mut kinds = Vec::new();
             for kind in dep
                 .dep_kinds
                 .iter()
                 .map(|k| k.kind.unwrap_or(DepKind::Normal))
             {
-                if !kinds.contains(&kind) {
-                    kinds.push(kind);
-                    dependencies.push(report::PackageDep {
-                        name: target.name.clone(),
-                        version: target.version.clone(),
-                        kind,
-                    });
+                if kinds.contains(&kind) || (kind == DepKind::Dev && id != root.id) {
+                    continue;
                 }
+                kinds.push(kind);
+                dependencies.push(report::PackageDep {
+                    name: target.name.clone(),
+                    version: target.version.clone(),
+                    kind,
+                });
+            }
+            if !kinds.is_empty() && seen.insert(&dep.pkg) {
+                queue.push(&dep.pkg);
             }
         }
         out.push(report::Package {

@@ -23,7 +23,7 @@ const ADVANCE = 7.8
 const PAD = 16
 const KIND = 8
 
-type Item = Definition & { id: string; file: string; root: string }
+type Item = Definition & { id: string; crate: string; file: string; root: string }
 type Mod = {
   id: string
   module: string
@@ -41,8 +41,8 @@ type Row = { mod: Mod; x: number; y: number; width: number; height: number; pare
 /** The focused item passing from one module to another that imports it; `via` a re-export if not from its definition. */
 type Flow = { from: string; to: string; via: boolean }
 
-/** Module paths repeat across a crate's targets, so a module is keyed by its target's root file too. */
-const key = (root: string, module: string) => `${root} ${module}`
+/** Module paths repeat across a crate's targets, and root files across crates, so a module is keyed by both too. */
+const key = (crate: string, root: string, module: string) => `${crate} ${root} ${module}`
 
 /** Each target's module tree. Modules that define, import, and re-export nothing (test code) are left out. */
 const build = (crates: Crate[]): Mod[] => {
@@ -54,7 +54,7 @@ const build = (crates: Crate[]): Mod[] => {
     const mods = new Map<string, Mod>()
     const targets: Mod[] = []
     const node = (root: string, module: string): Mod => {
-      const id = key(root, module)
+      const id = key(crate.name, root, module)
       const found = mods.get(id)
       if (found) return found
       const cut = module.lastIndexOf('::')
@@ -67,7 +67,7 @@ const build = (crates: Crate[]): Mod[] => {
     for (const file of crate.files) {
       node(file.root, file.module).file = file
       file.definitions.forEach((d, i) =>
-        node(file.root, d.module).items.push({ ...d, id: `${file.path} ${i}`, file: file.path, root: file.root }),
+        node(file.root, d.module).items.push({ ...d, id: `${crate.name} ${file.path} ${i}`, crate: crate.name, file: file.path, root: file.root }),
       )
     }
     const shown = targets.filter(kept)
@@ -88,14 +88,14 @@ const follow = (item: Item, files: File[]): { flows: Flow[]; exporters: number }
     if (seen.has(here)) continue
     seen.add(here)
     const via = seen.size > 1
-    const from = key(item.root, at.module)
+    const from = key(item.crate, item.root, at.module)
     // A glob takes what its module can see: any public name, or a private one of a module around it.
     const globs = (f: File) => via || item.public || f.module.startsWith(`${at.module}::`)
     for (const f of files) {
       const takes = f.imports.some(i =>
         i.module === at.module && i.file === at.file && (i.names.includes(at.name) || (i.names.includes('*') && globs(f))),
       )
-      if (takes) flows.push({ from, to: key(item.root, f.module), via })
+      if (takes) flows.push({ from, to: key(item.crate, item.root, f.module), via })
       for (const r of f.reexports) {
         const hop = r.trace[0]
         if (!hop || hop.module !== at.module || hop.file !== at.file) continue
@@ -182,12 +182,12 @@ export function Items({ crates }: { crates: Crate[] }) {
   }, [roots, open, internal, hidden])
   /** Only an item on show holds the focus. */
   const item = useMemo(() => rows.flatMap(r => r.items).find(i => i.id === picked), [rows, picked])
-  const home = item ? key(item.root, item.module) : ''
+  const home = item ? key(item.crate, item.root, item.module) : ''
 
   /** Every hop of the focused item, each pair of modules once. */
   const { flows: traced, exporters } = useMemo(() => {
     if (!item) return { flows: [], exporters: 0 }
-    const { flows, exporters } = follow(item, crates.flatMap(c => c.files).filter(f => f.root === item.root))
+    const { flows, exporters } = follow(item, (crates.find(c => c.name === item.crate)?.files ?? []).filter(f => f.root === item.root))
     const seen = new Set<string>()
     const once = (f: Flow) => f.from !== f.to && !seen.has(`${f.from} ${f.to}`) && seen.add(`${f.from} ${f.to}`)
     return { flows: flows.filter(once), exporters }

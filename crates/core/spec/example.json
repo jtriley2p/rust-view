@@ -492,13 +492,6 @@
           "repository": "https://github.com/clap-rs/clap", "homepage": null, "documentation": null,
           "features": {},
           "dependencies": [] },
-        { "name": "fastrand", "version": "2.4.1", "source": "registry",
-          "description": "A simple and fast random number generator",
-          "license": "Apache-2.0 OR MIT", "authors": ["Stjepan Glavina <stjepang@gmail.com>"],
-          "keywords": ["simple", "fast", "rand", "random", "wyrand"], "categories": ["algorithms"],
-          "repository": "https://github.com/smol-rs/fastrand", "homepage": null, "documentation": null,
-          "features": { "alloc": true, "default": true, "js": false, "std": true },
-          "dependencies": [] },
         { "name": "heck", "version": "0.5.0", "source": "registry",
           "description": "heck is a case conversion library.",
           "license": "MIT OR Apache-2.0", "authors": [],
@@ -525,16 +518,8 @@
           "features": {},
           "dependencies": [
           { "name": "serde", "version": "1.0.229", "kind": "normal" },
-          { "name": "thiserror", "version": "2.0.18", "kind": "normal" },
-          { "name": "tempfile", "version": "3.27.0", "kind": "dev" }
+          { "name": "thiserror", "version": "2.0.18", "kind": "normal" }
         ] },
-        { "name": "once_cell", "version": "1.21.4", "source": "registry",
-          "description": "Single assignment cells and lazy values.",
-          "license": "MIT OR Apache-2.0", "authors": ["Aleksey Kladov <aleksey.kladov@gmail.com>"],
-          "keywords": ["lazy", "static"], "categories": ["rust-patterns", "memory-management"],
-          "repository": "https://github.com/matklad/once_cell", "homepage": null, "documentation": "https://docs.rs/once_cell",
-          "features": { "alloc": true, "atomic-polyfill": false, "critical-section": false, "default": false, "parking_lot": false, "portable-atomic": false, "race": true, "std": true, "unstable": false },
-          "dependencies": [] },
         { "name": "proc-macro2", "version": "1.0.107", "source": "registry",
           "description": "A substitute implementation of the compiler's `proc_macro` API to decouple token-based libraries from the procedural macro use case.",
           "license": "MIT OR Apache-2.0", "authors": ["David Tolnay <dtolnay@gmail.com>", "Alex Crichton <alex@alexcrichton.com>"],
@@ -609,16 +594,6 @@
           { "name": "proc-macro2", "version": "1.0.107", "kind": "normal" },
           { "name": "quote", "version": "1.0.47", "kind": "normal" },
           { "name": "unicode-ident", "version": "1.0.27", "kind": "normal" }
-        ] },
-        { "name": "tempfile", "version": "3.27.0", "source": "registry",
-          "description": "A library for managing temporary files and directories.",
-          "license": "MIT OR Apache-2.0", "authors": ["Steven Allen <steven@stebalien.com>", "The Rust Project Developers", "Ashley Mannix <ashleymannix@live.com.au>", "Jason White <me@jasonwhite.io>"],
-          "keywords": ["tempfile", "tmpfile", "filesystem"], "categories": [],
-          "repository": "https://github.com/Stebalien/tempfile", "homepage": "https://stebalien.com/projects/tempfile-rs/", "documentation": "https://docs.rs/tempfile",
-          "features": { "default": true, "nightly": false },
-          "dependencies": [
-          { "name": "fastrand", "version": "2.4.1", "kind": "normal" },
-          { "name": "once_cell", "version": "1.21.4", "kind": "normal" }
         ] },
         { "name": "thiserror", "version": "2.0.18", "source": "registry",
           "description": "derive(Error)",

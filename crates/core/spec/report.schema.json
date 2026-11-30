@@ -68,7 +68,7 @@
           "additionalProperties": { "type": "boolean" }
         },
         "dependencies": {
-          "description": "Resolved dependencies, one entry per package and kind. Each names another entry in `packages`. Only workspace members have `dev` entries.",
+          "description": "Resolved dependencies, one entry per package and kind. Each names another entry in `packages`. Only the crate itself has `dev` entries: another package's dev-dependencies are not part of the graph.",
           "type": "array",
           "items": {
             "type": "object",

@@ -66,6 +66,8 @@ fn packages_are_the_resolved_closure() {
             .iter()
             .all(|name| { cli.packages.iter().any(|p| p.name == *name) })
     );
+    // `rust-view-core`'s dev-dependencies are none of the CLI's.
+    assert!(!cli.packages.iter().any(|p| p.name == "jsonschema"));
     assert!(
         cli.packages
             .iter()
@@ -184,7 +186,13 @@ fn store_keeps_one_entry_per_project() {
         .iter()
         .map(|e| e["name"].as_str().unwrap())
         .collect();
-    assert_eq!(listed, ["cli", "rust-view"]);
+    // A project is named for its directory, whatever this checkout is called.
+    let workspace = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .canonicalize()
+        .unwrap();
+    let name = workspace.file_name().unwrap().to_str().unwrap();
+    assert_eq!(listed, ["cli", name]);
     assert_eq!(
         entries[1]["crates"],
         serde_json::json!(["rust-view-cli", "rust-view-core"])

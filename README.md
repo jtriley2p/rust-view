@@ -15,6 +15,14 @@ features:
 
 ![Overview Page screenshot](./assets/overview.webp)
 
+### module items page
+
+![Module Items Page screenshot](./assets/module-items.webp)
+
+### type flow page
+
+![Type Flow Page screenshot](./assets/type-flow.webp)
+
 ### external dependencies page
 
 ![External Dependencies Page screenshot](./assets/ext-deps.webp)
@@ -23,16 +31,16 @@ features:
 
 requires:
 
-- [rust](https://rustup.rs) (1.85+)
+- [rust](https://rustup.rs) (1.88+)
 - [bun](https://bun.sh)
 
 run:
 
 ```sh
-# FIRST: dashboard (cli emeds it)
+# FIRST: dashboard (cli embeds it)
 (cd web && bun install && bun run build)
 
-# SECOND: `rust-view` cli in `~/.cargo/bin
+# SECOND: `rust-view` cli in `~/.cargo/bin`
 cargo install --path crates/cli --locked
 ```
 

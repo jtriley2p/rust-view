@@ -1,6 +1,6 @@
 # rust-view
 
-cargo project metrics-gen cli & viz dasboard
+cargo project metrics-gen cli & viz dashboard
 
 ## structure
 
@@ -25,7 +25,7 @@ cargo run -p rust-view-cli -- . -o reports/
 # run dashboard dev server (no store; drop report files on the page)
 cd web && bun dev
 # type check
-bun run check
+(cd web && bun run check)
 ```
 
 ## rules
