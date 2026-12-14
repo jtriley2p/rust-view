@@ -13,12 +13,15 @@ The output format is specified by `spec/report.schema.json`; `spec/example.json`
   graph (from `cargo metadata`). Core passes the last two through untouched.
 - `analyze` never fails. Bad input is skipped and listed in `errors`
   (`Parse`, `MissingModule`, `Orphan`); errors are not part of the JSON.
+- Each error is listed once, though a file shared by two targets is walked for each. A file that
+  does not parse is a `Parse` error only: its `mod` is not missing, and what it would declare
+  is unknown, so no file under its module directory is an `Orphan`.
 
 ### Report
 
 - Shape: `report -> crates[] -> files[]`, with `totals` on the report and on each crate.
 - Per file: `root`, `lines`, `tests`, `items`, `functional`, `suppressions`, `error_handling`,
-  `definitions`, `imports`, `reexports`, `flows`, `shape`.
+  `definitions`, `imports`, `reexports`, `flows`.
 - `root` names the file's target. Module paths repeat across a crate's targets (each has its own
   `crate`), so consumers key modules by root and module.
 - Per crate: `version`, `dependencies` (declared: name, req, kind, source), and `packages`
@@ -31,21 +34,19 @@ The output format is specified by `spec/report.schema.json`; `spec/example.json`
   merge packages across reports by name and version.
 - Counts, plus names where a consumer needs them to connect things (`definitions`, `imports`,
   `reexports`, `flows`). No line locations.
-- A flow is one fn, conversion impl, or channel-holding field, with the types it takes and
+- A flow is one fn, conversion impl, or channel end a field holds, with the types it takes and
   gives. Consumers draw fns as nodes between types and slice the graph; the rules below stay
   in core.
-- A shape is the file's text with its content left out: a string per line, a class letter per
-  character. It costs about the source's size and holds no name or literal, so a report still
-  gives no code away. Consumers draw each run of a letter as a block.
 - Totals sum the per-file counts, plus a `files` count. Definitions, imports, re-exports,
-  flows, and shapes are not totalled.
+  and flows are not totalled.
 - Unknown keys are rejected; any shape change bumps `version`.
 - Dropped: test coverage, dead item count.
 
 ### Rules
 
-- **Test code** is `#[cfg(test)]` items, test fns, files under `tests/`, and files reached
-  through a test-only `mod`. Everything except `lines.test` and `tests` excludes it.
+- **Test code** is a `#[cfg(test)]` item, associated item, field, or variant, test fns, files
+  under `tests/`, and files reached through a test-only `mod`. Everything except `lines.test`
+  and `tests` excludes it. `#[cfg(test)]` elsewhere (a statement, a parameter) is not read.
 - **Test fn**: any attribute whose last path segment is `test` (covers `#[tokio::test]`).
 - **`cfg`**: `cfg(all(test, ..))` is test code, `cfg(not(test))` is not. Other `cfg` gates are
   ignored; all code is counted.
@@ -58,9 +59,16 @@ The output format is specified by `spec/report.schema.json`; `spec/example.json`
   local to a fn body.
 - **Imports**: one edge per target module, keyed by file. `use` declarations plus qualified
   `crate`/`self`/`super` paths. Same-file targets are omitted. Re-exports are not followed.
-- **Unprefixed `use` paths** resolve when the current module defines the first segment.
+- **Unprefixed `use` paths** resolve when the current module defines the first segment: as any
+  item if it is the whole path (`pub(crate) use my_macro;`), else as one a path can start with
+  (a module, type, or trait; not a fn, const, static, or macro). A leading `::` names an
+  outside crate.
+- **Fn bodies** keep their names to themselves: an item or `use` in one (or in any block) is no
+  part of its module's scope. Its `use` still counts as an import; its `pub use` re-exports
+  nothing.
 - **Re-exports**: each `pub use` name is traced hop by hop to its definition, ending in
-  `definition`, `external`, or `unresolved`. `pub(crate) use` counts.
+  `definition`, `external`, or `unresolved`. `pub(crate) use` counts. A re-exported module is
+  named in its parent, the crate root (`pub use crate as root`) as `self` in `crate`.
 - **Macro bodies**: a call in item position is parsed as items. Failing that, as an expression
   list; failing that, its brace groups that hold items are visited and each name after an item
   keyword is recorded as a definition. Any other call is parsed as an expression list or skipped.
@@ -72,8 +80,9 @@ The output format is specified by `spec/report.schema.json`; `spec/example.json`
   none; its impls do.
 - **Flow types**: a struct, enum, or union of the crate, or an outside type named through a
   `use` or a qualified path, kept as written (`std::io::Error`). A bare name nothing brings
-  into scope (primitive, prelude type, type parameter) is no type. Aliases are expanded where
-  they are defined, 8 deep.
+  into scope (primitive, prelude type, type parameter) is no type. A glob import brings in
+  types and the modules a path starts with (`sub::Foo`). Aliases are expanded where they are
+  defined, 8 deep; a parameter given no argument takes its default, read there too.
 - **Wrappers** stand for the types inside them: `Result`, `Option`, `Vec`, `Box`, `Rc`, `Arc`,
   `Pin`, `Poll`, references, pointers, slices, arrays, tuples. A `Result`'s second type is
   flagged `error`. Matched by name, unless the crate defines a type of that name.
@@ -83,15 +92,8 @@ The output format is specified by `spec/report.schema.json`; `spec/example.json`
 - **Channels**: `Receiver<T>` stands for `T`. `Sender<T>` as a parameter makes `T` an output;
   given back, it gives nothing. A field holding a sender is a flow of kind `field` from its
   type (`read`) to `T`, one holding a receiver from `T` to its type; no other field gives a
-  flow. All are flagged `channel` and taken by `move`, so the two sides of a channel meet at
-  `T`.
-
-- **Shape**: a space for whitespace, else the class of what is there. From the tokens: `k` a
-  strict keyword, `i` any other identifier, `l` a literal (`true` and `false` too), `p`
-  punctuation or a bracket, `a` a whole attribute, `d` a doc comment or `#[doc = ..]`. From the
-  syntax tree: `t` the last segment of a type's path, a bound's, or an `impl`'s trait. What no
-  token covers is `c`, a comment. Tabs run to the next multiple of 4 columns; trailing
-  whitespace is dropped. Test code is included.
+  flow. Each channel end a field holds is one flow, whatever types `T` names. All are flagged
+  `channel` and taken by `move`, so the two sides of a channel meet at `T`.
 
 ## Worth knowing
 
@@ -101,6 +103,10 @@ The output format is specified by `spec/report.schema.json`; `spec/example.json`
 - **Scraped names are fuzzy.** They serve name resolution only, are neither counted as items nor
   listed in `definitions`, and can be wrong
   (a method in an `impl`-like macro, `N` in `<const N: usize>`). A scraped `mod` is not followed.
+  Their kind is not kept, so any of them can start a path.
+- **Paths do not pass through a re-exported module.** With `pub use b::sub;` in `a`,
+  `a::sub::Foo` names no type, and `sub::Foo` after `use a::*;` reads as an outside one.
+- **A leading `::` is read as edition 2018 on.** In 2015 it can name a module of the crate root.
 - **Foreign items are not definitions.** `fn`s and `static`s in `extern` blocks are not
   recorded; re-exports of them end as `unresolved` (most of libc's 222).
 - **Combinator matching is fuzzy.** `take` and `last` are left out to avoid `Option::take` and
@@ -117,27 +123,33 @@ The output format is specified by `spec/report.schema.json`; `spec/example.json`
   type, named by the path used to reach it, so one type can appear under two paths.
 - **Shared outside types are hubs.** `std::task::Context` and `std::fmt::Formatter` are taken
   by `&mut` in many signatures; consumers should not walk on through outside types.
-- **A shape's types are positions, not meanings.** A name is `t` where the grammar wants a type:
-  a declared name (`struct A`, `<T>`) and a path in an expression or pattern (`A::new()`,
-  `A { .. }`, `Some(x)`) are `i`. Macro arguments are not parsed, so types in them are `i` too.
-- **A shape is as wide as its characters.** A wide character is one column, a lifetime is a `p`
-  tick and an `i` name, and adjoining tokens of one class (`->`, `))`, `);`) are one run.
 - **Orphans are common.** Fixture files (e.g. trybuild's `tests/ui/*.rs`) are reported as
   `Orphan`; the CLI should treat them as warnings.
 - **`public` is the modifier, not reachability.** A `pub` item in a private module is `public`.
 - **Re-exports in inline modules lose their scope.** They are listed under the file with no
   record of the inline module they are exported from.
 - **A binary importing its own library** (`use my_pkg::x` in `main.rs`) is treated as external.
-- **A file shared by two targets** is attributed to the first root that reaches it.
+- **A file shared by two targets** is attributed to the first root that reaches it outside
+  test code, else the first that reaches it.
+- **A file declared twice in one target** (`#[cfg(test)] mod a; #[cfg(not(test))] mod a;`, or a
+  second `mod` with `#[path]`) is test-only only if every declaration that reaches it is. It
+  takes its module path from a non-test one, whatever the order; which of two non-test ones is
+  left to the walk.
+- **Test-only modules are out of reach of non-test code**, inline or not. A path into one
+  (`pub use crate::testing::Fixture`, with `testing` behind `cfg(any(test, feature = ".."))`)
+  resolves no further than its parent: the import names `testing` there and the re-export ends
+  `unresolved`.
 - **`packages` is as cargo resolves it**: every platform's dependencies, default features of
-  the workspace, and dev-dependencies of workspace members only (so a path dependency brings its
-  dev-dependencies along). It is empty when resolution fails, e.g. offline with a cold cache.
+  the workspace, and the crate's own dev-dependencies only (a path dependency's are left out).
+  It is empty when resolution fails, e.g. offline with a cold cache.
 - **A package's enabled features are the workspace's union**: what any member, platform, or
   dependency kind turns on, so one build may enable fewer.
 - **Package URLs are unchecked text** from a third party's manifest; consumers link only the
   `http(s)` ones.
 - **Packages are keyed by name and version.** The same name and version from two sources
-  (a registry crate patched by a git fork) collapse into one.
+  (a fork depended on directly beside the registry's crate reached transitively; `[patch]`
+  leaves only one) is collapsed by the CLI into one entry: the manifest of the first by source
+  (path, git, registry) then cargo id, and the edges of all, one per name, version, and kind.
 - **syn is 3.x.**
 - **`jsonschema` is a heavy dev-dependency**; the library itself depends only on `syn`,
   `proc-macro2`, and `serde`.

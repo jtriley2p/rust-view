@@ -1,12 +1,12 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "rust-view report",
-  "description": "Static metrics for a cargo workspace. Paths are relative to the workspace root and `/`-separated. Test code is `#[cfg(test)]` items, `#[test]` fns, and files under `tests/`. Every per-file metric except `lines.test` and `tests` excludes test code.",
+  "description": "Static metrics for a cargo workspace. Paths are relative to the workspace root and `/`-separated. Test code is an item, associated item, field, or variant under a `cfg` that names `test` outside a `not(..)` (`#[cfg(test)]`) or under an attribute whose last path segment is `test` (`#[test]`, `#[tokio::test]`), plus files under `tests/` and files reached only through test-only `mod`s. Every per-file metric except `lines.test` and `tests` excludes test code.",
   "type": "object",
   "additionalProperties": false,
   "required": ["version", "totals", "crates"],
   "properties": {
-    "version": { "description": "Schema version. Bumped on any breaking change.", "const": 8 },
+    "version": { "description": "Schema version. Bumped on any breaking change.", "const": 1 },
     "totals": { "description": "Sum over all crates.", "$ref": "#/$defs/totals" },
     "crates": { "type": "array", "items": { "$ref": "#/$defs/crate" } }
   },
@@ -68,7 +68,7 @@
           "additionalProperties": { "type": "boolean" }
         },
         "dependencies": {
-          "description": "Resolved dependencies, one entry per package and kind. Each names another entry in `packages`. Only workspace members have `dev` entries.",
+          "description": "Resolved dependencies, one entry per package and kind. Each names another entry in `packages`. Only the crate itself has `dev` entries: another package's dev-dependencies are not part of the graph.",
           "type": "array",
           "items": {
             "type": "object",
@@ -103,7 +103,7 @@
       "additionalProperties": false,
       "required": [
         "path", "module", "root", "lines", "tests", "items", "functional",
-        "suppressions", "error_handling", "definitions", "imports", "reexports", "flows", "shape"
+        "suppressions", "error_handling", "definitions", "imports", "reexports", "flows"
       ],
       "properties": {
         "path": { "description": "Unique across the report; the key that `root` and the `file` fields in `imports`, `reexports`, and `flows` refer to.", "type": "string" },
@@ -118,12 +118,7 @@
         "definitions": { "description": "Named items in source order. Empty for a test file.", "type": "array", "items": { "$ref": "#/$defs/definition" } },
         "imports": { "type": "array", "items": { "$ref": "#/$defs/import" } },
         "reexports": { "type": "array", "items": { "$ref": "#/$defs/reexport" } },
-        "flows": { "description": "Data flow through the file's fns and conversion impls, in source order, then through the channel ends its types' fields hold. Empty for a test file.", "type": "array", "items": { "$ref": "#/$defs/flow" } },
-        "shape": {
-          "description": "The file's text with its content left out: one string per line, one character per column. A space is whitespace; any other character is the class of what is there: `k` keyword, `t` name in type position, `i` other identifier, `l` literal, `p` punctuation or bracket, `a` attribute, `d` doc comment, `c` comment. Tabs run to the next multiple of 4 columns; trailing whitespace is dropped.",
-          "type": "array",
-          "items": { "type": "string", "pattern": "^[ ktilpadc]*$" }
-        }
+        "flows": { "description": "Data flow through the file's fns and conversion impls, in source order, then through the channel ends its types' fields hold. Empty for a test file.", "type": "array", "items": { "$ref": "#/$defs/flow" } }
       }
     },
     "lines": {

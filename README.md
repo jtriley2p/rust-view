@@ -8,7 +8,6 @@ features:
 - a module tree & export/re-export display
 - a type flow graph (shows how functions transform types)
 - an external dependency graph
-- a squint check (shows a file's shape & token colors without its text)
 
 ## showcase
 
@@ -16,24 +15,32 @@ features:
 
 ![Overview Page screenshot](./assets/overview.webp)
 
+### module items page
+
+![Module Items Page screenshot](./assets/module-items.webp)
+
 ### type flow page
 
 ![Type Flow Page screenshot](./assets/type-flow.webp)
+
+### external dependencies page
+
+![External Dependencies Page screenshot](./assets/ext-deps.webp)
 
 ## setup
 
 requires:
 
-- [rust](https://rustup.rs) (1.85+)
-- [bun](https://bun.sh) (only to build)
+- [rust](https://rustup.rs) (1.88+)
+- [bun](https://bun.sh)
 
 run:
 
 ```sh
-# FIRST: dashboard (cli emeds it)
+# FIRST: dashboard (cli embeds it)
 (cd web && bun install && bun run build)
 
-# SECOND: `rust-view` cli in `~/.cargo/bin
+# SECOND: `rust-view` cli in `~/.cargo/bin`
 cargo install --path crates/cli --locked
 ```
 

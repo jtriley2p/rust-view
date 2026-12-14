@@ -1,5 +1,6 @@
 import { Fragment, useMemo, useState } from 'react'
 import { BarChart, Card } from './flint'
+import { under } from './items'
 import { type Crate, type Totals, sum } from './report'
 
 type Metrics = Omit<Totals, 'files'>
@@ -65,6 +66,13 @@ function Mix({ lines }: { lines: Totals['lines'] }) {
   )
 }
 
+/** Orders module paths as a tree: a module, then its children, then its next sibling. */
+const tree = (a: string, b: string) => {
+  const [x, y] = [a.split('::'), b.split('::')]
+  const i = x.findIndex((s, n) => s !== y[n])
+  return i < 0 ? x.length - y.length : i < y.length ? x[i].localeCompare(y[i]) : 1
+}
+
 function Modules({ crates, all }: { crates: Crate[]; all: Totals }) {
   const [sort, setSort] = useState({ by: 'lines', desc: true })
   const [toggled, setToggled] = useState<ReadonlySet<string>>(new Set())
@@ -73,13 +81,13 @@ function Modules({ crates, all }: { crates: Crate[]; all: Totals }) {
   const groups = useMemo(() => {
     const column = COLUMNS.find(c => c.id === sort.by)
     const dir = sort.desc ? -1 : 1
-    const rank = (a: Metrics, aName: string, b: Metrics, bName: string) =>
-      dir * (column ? column.of(a) - column.of(b) : aName.localeCompare(bName))
+    const rank = (a: Metrics, b: Metrics, names: () => number) =>
+      dir * (column ? column.of(a) - column.of(b) : names())
     return [...crates]
-      .sort((a, b) => rank(a.totals, a.name, b.totals, b.name))
+      .sort((a, b) => rank(a.totals, b.totals, () => a.name.localeCompare(b.name)))
       .map(crate => ({
         crate,
-        files: [...crate.files].sort((a, b) => rank(a, a.module + a.path, b, b.module + b.path)),
+        files: [...crate.files].sort((a, b) => rank(a, b, () => tree(a.module, b.module) || a.path.localeCompare(b.path))),
       }))
   }, [crates, sort])
 
@@ -124,7 +132,6 @@ function Modules({ crates, all }: { crates: Crate[]; all: Totals }) {
           <tbody>
             {groups.map(({ crate, files }) => {
               const open = toggled.has(crate.name) !== startOpen
-              const root = `${crate.path}/`
               return (
                 <Fragment key={crate.name}>
                   <tr className="crate">
@@ -143,7 +150,7 @@ function Modules({ crates, all }: { crates: Crate[]; all: Totals }) {
                     <tr key={f.path}>
                       <th scope="row">
                         {f.module}
-                        <span className="path">{f.path.startsWith(root) ? f.path.slice(root.length) : f.path}</span>
+                        <span className="path">{under(crate.path, f.path)}</span>
                       </th>
                       {cells(f)}
                     </tr>

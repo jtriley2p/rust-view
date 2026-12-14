@@ -635,17 +635,22 @@ fn remote_input(package: &Package, meta: &Metadata, fetched: Vec<RemoteFile>) ->
             }
         }
     }
+    let mut roots = Vec::new();
+    for target in &package.targets {
+        // Two targets can share a root.
+        if let Some(root) = ssh::posix_relative(base, &target.src_path.to_string_lossy())
+            && !roots.contains(&root)
+        {
+            roots.push(root);
+        }
+    }
     CrateInput {
         name: package.name.clone(),
         version: package.version.clone(),
         path: ssh::posix_relative(base, dir).unwrap_or_else(|| ".".into()),
         dependencies: package.dependencies.iter().map(dependency).collect(),
         packages: packages(package, meta),
-        roots: package
-            .targets
-            .iter()
-            .filter_map(|t| ssh::posix_relative(base, &t.src_path.to_string_lossy()))
-            .collect(),
+        roots,
         files,
     }
 }
@@ -659,9 +664,16 @@ fn input(package: &Package, meta: &Metadata) -> CrateInput {
     };
     let mut paths = Vec::new();
     walk(dir, &meta.target_directory, &mut paths);
+    let mut roots = Vec::new();
     for target in &package.targets {
         if !paths.contains(&target.src_path) {
             paths.push(target.src_path.clone());
+        }
+        // Two targets can share a root.
+        if let Some(root) = relative(base, &target.src_path)
+            && !roots.contains(&root)
+        {
+            roots.push(root);
         }
     }
     let mut files = Vec::new();
@@ -689,16 +701,14 @@ fn input(package: &Package, meta: &Metadata) -> CrateInput {
         path: relative(base, dir).unwrap_or_else(|| ".".into()),
         dependencies: package.dependencies.iter().map(dependency).collect(),
         packages: packages(package, meta),
-        roots: package
-            .targets
-            .iter()
-            .filter_map(|t| relative(base, &t.src_path))
-            .collect(),
+        roots,
         files,
     }
 }
 
 /// `root` and everything it transitively depends on, by name then version. Empty if unresolved.
+/// A name and version resolved from several sources is one package: the first by source (path,
+/// git, registry) then cargo id gives the manifest, and all give their edges.
 fn packages(root: &Package, meta: &Metadata) -> Vec<report::Package> {
     let Some(resolve) = &meta.resolve else {
         return Vec::new();
@@ -717,27 +727,32 @@ fn packages(root: &Package, meta: &Metadata) -> Vec<report::Package> {
             let Some(target) = by_id.get(dep.pkg.as_str()) else {
                 continue;
             };
-            if seen.insert(&dep.pkg) {
-                queue.push(&dep.pkg);
-            }
-            // One entry per kind; a kind repeats when it is declared for several targets.
+            // One entry per kind; a kind repeats when it is declared for several targets. Only
+            // `root`'s own dev-dependencies are part of its graph, not another member's.
             let mut kinds = Vec::new();
             for kind in dep
                 .dep_kinds
                 .iter()
                 .map(|k| k.kind.unwrap_or(DepKind::Normal))
             {
-                if !kinds.contains(&kind) {
-                    kinds.push(kind);
-                    dependencies.push(report::PackageDep {
-                        name: target.name.clone(),
-                        version: target.version.clone(),
-                        kind,
-                    });
+                if kinds.contains(&kind) || (kind == DepKind::Dev && id != root.id) {
+                    continue;
+                }
+                kinds.push(kind);
+                let edge = report::PackageDep {
+                    name: target.name.clone(),
+                    version: target.version.clone(),
+                    kind,
+                };
+                if !dependencies.contains(&edge) {
+                    dependencies.push(edge);
                 }
             }
+            if !kinds.is_empty() && seen.insert(&dep.pkg) {
+                queue.push(&dep.pkg);
+            }
         }
-        out.push(report::Package {
+        let package = report::Package {
             name: package.name.clone(),
             version: package.version.clone(),
             source: source(package.source.as_deref()),
@@ -755,9 +770,34 @@ fn packages(root: &Package, meta: &Metadata) -> Vec<report::Package> {
                 .map(|f| (f.clone(), node.features.contains(f)))
                 .collect(),
             dependencies,
-        });
+        };
+        out.push((id, package));
     }
-    out.sort_by(|a, b| (&a.name, &a.version).cmp(&(&b.name, &b.version)));
+    let rank = |source| match source {
+        DepSource::Path => 0,
+        DepSource::Git => 1,
+        DepSource::Registry => 2,
+    };
+    out.sort_by(|(a_id, a), (b_id, b)| {
+        (&a.name, &a.version, rank(a.source), a_id).cmp(&(
+            &b.name,
+            &b.version,
+            rank(b.source),
+            b_id,
+        ))
+    });
+    let mut out: Vec<_> = out.into_iter().map(|(_, package)| package).collect();
+    out.dedup_by(|next, kept| {
+        let same = (&next.name, &next.version) == (&kept.name, &kept.version);
+        if same {
+            for edge in next.dependencies.drain(..) {
+                if !kept.dependencies.contains(&edge) {
+                    kept.dependencies.push(edge);
+                }
+            }
+        }
+        same
+    });
     out
 }
 
@@ -815,4 +855,88 @@ fn relative(base: &Path, path: &Path) -> Option<String> {
         true => ".".into(),
         false => parts.join("/"),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    /// `root` takes a path `itoa` and a git one; `mid` takes the registry's. All are 1.0.0.
+    #[test]
+    fn same_name_and_version_is_one_package() {
+        const REGISTRY: Option<&str> =
+            Some("registry+https://github.com/rust-lang/crates.io-index");
+        let package = |id: &str, name: &str, source: Option<&str>| {
+            json!({
+                "id": id, "name": name, "version": "1.0.0", "source": source, "description": id,
+                "manifest_path": "/w/Cargo.toml", "dependencies": [], "targets": [],
+            })
+        };
+        let node = |id: &str, deps: &[(&str, &str)]| {
+            let dep =
+                |(pkg, kind): &(&str, &str)| json!({ "pkg": pkg, "dep_kinds": [{ "kind": kind }] });
+            json!({ "id": id, "deps": deps.iter().map(dep).collect::<Vec<_>>() })
+        };
+        let mut packages = vec![
+            package("root", "root", None),
+            package("mid", "mid", REGISTRY),
+            package("itoa-registry", "itoa", REGISTRY),
+            package("itoa-git", "itoa", Some("git+https://example.com/itoa")),
+            package("itoa-path", "itoa", None),
+            package("ryu", "ryu", REGISTRY),
+            package("cc", "cc", REGISTRY),
+        ];
+        let mut nodes = vec![
+            node(
+                "root",
+                &[
+                    ("mid", "normal"),
+                    ("itoa-git", "normal"),
+                    ("itoa-path", "normal"),
+                ],
+            ),
+            node("mid", &[("itoa-registry", "normal")]),
+            node("itoa-registry", &[("ryu", "normal")]),
+            node("itoa-git", &[("ryu", "normal"), ("cc", "build")]),
+            node("itoa-path", &[]),
+            node("ryu", &[]),
+            node("cc", &[]),
+        ];
+        let edges = |p: &report::Package| -> Vec<_> {
+            let edge = |d: &report::PackageDep| (d.name.clone(), d.kind);
+            let mut edges: Vec<_> = p.dependencies.iter().map(edge).collect();
+            edges.sort_by(|a, b| a.0.cmp(&b.0));
+            edges
+        };
+        // In whatever order cargo lists them.
+        for _ in 0..2 {
+            let meta: Metadata = serde_json::from_value(json!({
+                "packages": packages, "workspace_members": ["root"], "resolve": { "nodes": nodes },
+                "workspace_root": "/w", "target_directory": "/w/target",
+            }))
+            .unwrap();
+            let root = meta.packages.iter().find(|p| p.id == "root").unwrap();
+            let out = super::packages(root, &meta);
+            let [cc, itoa, mid, root, ryu] = &out[..] else {
+                panic!("{out:#?}")
+            };
+            assert_eq!((cc.name.as_str(), ryu.name.as_str()), ("cc", "ryu"));
+            // The path package's manifest, and every source's edges.
+            assert_eq!(
+                (itoa.description.as_deref(), itoa.source),
+                (Some("itoa-path"), DepSource::Path)
+            );
+            let (normal, build) = (DepKind::Normal, DepKind::Build);
+            assert_eq!(edges(itoa), [("cc".into(), build), ("ryu".into(), normal)]);
+            assert_eq!(edges(mid), [("itoa".into(), normal)]);
+            assert_eq!(
+                edges(root),
+                [("itoa".into(), normal), ("mid".into(), normal)]
+            );
+            packages.reverse();
+            let deps = |n: &mut serde_json::Value| n["deps"].as_array_mut().unwrap().reverse();
+            nodes.iter_mut().for_each(deps);
+        }
+    }
 }

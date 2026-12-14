@@ -6,7 +6,6 @@ mod modules;
 pub mod report;
 mod resolve;
 mod scan;
-mod shape;
 
 pub use report::Report;
 
@@ -143,7 +142,6 @@ pub fn analyze(crates: &[CrateInput]) -> Analysis {
                 imports,
                 reexports,
                 flows,
-                shape: scan.shape.clone(),
             });
         }
         report.totals += totals;

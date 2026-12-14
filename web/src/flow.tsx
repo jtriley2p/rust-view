@@ -3,7 +3,7 @@ import { type ReactNode, useEffect, useMemo, useState } from 'react'
 import { Canvas } from './canvas'
 import { Choice, DIRECTIONS, Fold } from './dependencies'
 import { Button, Input } from './flint'
-import { flip, press } from './items'
+import { flip, press, under } from './items'
 import { type Crate, MODES, type Mode, type Place } from './report'
 
 const elk = new ELK()
@@ -97,7 +97,7 @@ const build = (crates: Crate[]): Graph => {
         module: module.replace(/^crate/, crate.name),
         cluster: `${crate.name} ${file.root} ${module}`,
         group: module.replace(/^crate/, crate.name),
-        root: file.root.replace(`${crate.path}/`, ''),
+        root: under(crate.path, file.root),
         external: false,
       })
       const type = (p: Place): Node => {
