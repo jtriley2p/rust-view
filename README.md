@@ -50,6 +50,10 @@ rust-view .
 
 # only open dashboard
 rust-view --open
+
+# report on a remote project over ssh
+rust-view user@vps:/path/to/project --open
+rust-view ssh://user@vps:2222/~/project --open
 ```
 
-reports go in `~/.rust-view` (override with `$RUST_VIEW_HOME`).
+reports go in `~/.rust-view` (override with `$RUST_VIEW_HOME`). remote targets use the system `ssh` binary (override with `$SSH`) and only require `cargo` on the remote host.

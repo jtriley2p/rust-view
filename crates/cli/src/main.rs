@@ -1,10 +1,13 @@
 //! `rust-view`: one JSON report per crate of the given cargo projects, kept in a store the
 //! dashboard reads.
 
+mod ssh;
+
 use rust_view_core::report::{self, DepKind, DepSource, Dependency};
 use rust_view_core::{CrateInput, Report, Source, analyze};
 use serde::de::IgnoredAny;
 use serde::{Deserialize, Serialize};
+use ssh::{PackageRequest, Remote, RemoteFile, SshError};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ffi::OsString;
 use std::io::{IsTerminal, Write};
@@ -15,17 +18,18 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use std::{env, fmt, fs, io, thread};
 
 const USAGE: &str = "\
-usage: rust-view [-i PATH]... [-o DIR] [--open] [PATH]...
+usage: rust-view [-i TARGET]... [-o DIR] [--open] [TARGET]...
 
 Reports on cargo projects, one report per crate, and keeps them in ~/.rust-view for the dashboard.
-PATH is a cargo project directory or its Cargo.toml.
+TARGET is a cargo project directory, its Cargo.toml, or an SSH target
+([user@]host:path or ssh://[user@]host[:port]/path).
 
-  -i, --input PATH  report on PATH; repeatable, same as a bare PATH
-  -o, --out DIR     write DIR/<crate>.json instead; `-` prints one report per line
-      --open        open the dashboard in the browser, after any reports are written
-  -h, --help        print this help
+  -i, --input TARGET  report on TARGET; repeatable, same as a bare TARGET
+  -o, --out DIR       write DIR/<crate>.json instead; `-` prints one report per line
+      --open          open the dashboard in the browser, after any reports are written
+  -h, --help          print this help
 
-$RUST_VIEW_HOME replaces ~/.rust-view, and $BROWSER the system's opener.
+$RUST_VIEW_HOME replaces ~/.rust-view, $BROWSER the system's opener, and $SSH the ssh binary.
 ";
 
 /// The dashboard as one self-contained page, or a stub if it was not built (see `build.rs`).
@@ -36,19 +40,40 @@ const PAGE: &str = include_str!(concat!(env!("OUT_DIR"), "/index.html"));
 const INDEX: [&str; 2] = ["rustView.index(", ")"];
 
 #[derive(Debug)]
+enum TargetInput {
+    Local(PathBuf),
+    Remote(Remote),
+}
+
+impl TargetInput {
+    fn parse(arg: OsString) -> Result<Self, Error> {
+        match Remote::parse(&arg) {
+            Ok(Some(remote)) => Ok(Self::Remote(remote)),
+            Ok(None) => Ok(Self::Local(PathBuf::from(arg))),
+            Err(message) => Err(Error::Usage(message)),
+        }
+    }
+}
+
+#[derive(Debug)]
 enum Error {
     Usage(String),
     /// `cargo metadata` could not run or failed.
     Cargo {
-        manifest: PathBuf,
+        manifest: String,
+        message: String,
+    },
+    /// Talking to a remote host over SSH failed.
+    Ssh {
+        target: String,
         message: String,
     },
     /// `cargo metadata` printed something unexpected.
     Metadata(serde_json::Error),
     /// The manifest is not a package of its own workspace.
-    NoPackage(PathBuf),
+    NoPackage(String),
     /// The file is outside the workspace, so it has no workspace-relative path.
-    Outside(PathBuf),
+    Outside(String),
     Io {
         path: PathBuf,
         source: io::Error,
@@ -68,17 +93,27 @@ impl fmt::Display for Error {
         match self {
             Error::Usage(message) => write!(f, "{message}"),
             Error::Cargo { manifest, message } => {
-                write!(f, "{}: cargo metadata: {message}", manifest.display())
+                write!(f, "{manifest}: cargo metadata: {message}")
             }
+            Error::Ssh { target, message } => write!(f, "{target}: ssh: {message}"),
             Error::Metadata(e) => write!(f, "cargo metadata: unexpected output: {e}"),
-            Error::NoPackage(manifest) => write!(f, "{}: no package found", manifest.display()),
-            Error::Outside(path) => write!(f, "{}: outside the workspace", path.display()),
+            Error::NoPackage(manifest) => write!(f, "{manifest}: no package found"),
+            Error::Outside(path) => write!(f, "{path}: outside the workspace"),
             Error::Io { path, source } => write!(f, "{}: {source}", path.display()),
             Error::Encode(e) => write!(f, "encoding report: {e}"),
             Error::NoHome => write!(f, "no home directory; set RUST_VIEW_HOME"),
             Error::Open { page, message } => {
                 write!(f, "{}: could not open: {message}", page.display())
             }
+        }
+    }
+}
+
+impl From<SshError> for Error {
+    fn from(err: SshError) -> Self {
+        match err {
+            SshError::Transport { target, message } => Error::Ssh { target, message },
+            SshError::Cargo { manifest, message } => Error::Cargo { manifest, message },
         }
     }
 }
@@ -215,7 +250,7 @@ struct Entry {
 }
 
 fn main() -> ExitCode {
-    let (mut paths, mut out, mut open) = (Vec::new(), None, false);
+    let (mut targets, mut out, mut open) = (Vec::new(), None, false);
     let mut args = env::args_os().skip(1);
     while let Some(arg) = args.next() {
         let usage = match arg.to_str() {
@@ -224,11 +259,14 @@ fn main() -> ExitCode {
                 return ExitCode::SUCCESS;
             }
             Some("-i" | "--input") => match args.next() {
-                Some(path) => {
-                    paths.push(PathBuf::from(path));
-                    continue;
-                }
-                None => Error::Usage("-i needs a path".into()),
+                Some(target) => match TargetInput::parse(target) {
+                    Ok(target) => {
+                        targets.push(target);
+                        continue;
+                    }
+                    Err(e) => e,
+                },
+                None => Error::Usage("-i needs a target".into()),
             },
             Some("-o" | "--out") => match args.next() {
                 Some(dir) => {
@@ -243,20 +281,23 @@ fn main() -> ExitCode {
             }
             Some("-") => Error::Usage("`-` is not a path; use `-o -` for stdout".into()),
             Some(flag) if flag.starts_with('-') => Error::Usage(format!("unknown option `{flag}`")),
-            _ => {
-                paths.push(PathBuf::from(arg));
-                continue;
-            }
+            _ => match TargetInput::parse(arg) {
+                Ok(target) => {
+                    targets.push(target);
+                    continue;
+                }
+                Err(e) => e,
+            },
         };
         eprintln!("error: {usage}\n\n{USAGE}");
         return ExitCode::from(2);
     }
-    if paths.is_empty() && !open {
+    if targets.is_empty() && !open {
         eprint!("{USAGE}");
         return ExitCode::from(2);
     }
     spin();
-    let exports = paths.iter().map(|path| export(path, out.as_deref()));
+    let exports = targets.iter().map(|target| export(target, out.as_deref()));
     // Lazy, so the page opens once every report it is to show is in the store.
     let opened = open.then_some(()).into_iter().map(|()| {
         status("");
@@ -271,9 +312,16 @@ fn main() -> ExitCode {
     code
 }
 
-/// Reports on the package at `path`, or on every member if `path` is a workspace root. They go
+/// Reports on the package at `target`, or on every member if `target` is a workspace root. They go
 /// to the store, or to `out`: a directory, or `-` for stdout.
-fn export(path: &Path, out: Option<&Path>) -> Result<(), Error> {
+fn export(target: &TargetInput, out: Option<&Path>) -> Result<(), Error> {
+    match target {
+        TargetInput::Local(path) => export_local(path, out),
+        TargetInput::Remote(remote) => export_remote(remote, out),
+    }
+}
+
+fn export_local(path: &Path, out: Option<&Path>) -> Result<(), Error> {
     let manifest = match path.is_dir() {
         true => path.join("Cargo.toml"),
         false => path.to_path_buf(),
@@ -289,7 +337,7 @@ fn export(path: &Path, out: Option<&Path>) -> Result<(), Error> {
         .filter(|p| workspace || same(&manifest, &p.manifest_path))
         .collect();
     if packages.is_empty() {
-        return Err(Error::NoPackage(manifest));
+        return Err(Error::NoPackage(manifest.display().to_string()));
     }
     let mut reports = Vec::new();
     for (i, package) in packages.iter().enumerate() {
@@ -305,10 +353,82 @@ fn export(path: &Path, out: Option<&Path>) -> Result<(), Error> {
         }
         reports.push(analysis.report);
     }
+    let manifest = manifest
+        .canonicalize()
+        .unwrap_or_else(|_| manifest.to_path_buf());
+    let dir = manifest.parent().unwrap_or(Path::new("."));
+    let display_path = dir.display().to_string();
+    let name = dir
+        .file_name()
+        .map_or("project".into(), |name| name.to_string_lossy().into_owned());
+    finish(&name, &display_path, &reports, out)
+}
+
+fn export_remote(remote: &Remote, out: Option<&Path>) -> Result<(), Error> {
+    status(&format!("reading cargo metadata ({})", remote.dest));
+    let (manifest, meta) = remote_metadata(remote)?;
+    let ws_root = meta.workspace_root.to_string_lossy();
+    let ws_manifest = ssh::posix_join(&ws_root, "Cargo.toml");
+    let same = |a: &str, b: &str| a.trim_end_matches('/') == b.trim_end_matches('/');
+    let workspace = same(&manifest, &ws_manifest);
+    let packages: Vec<_> = meta
+        .packages
+        .iter()
+        .filter(|p| meta.workspace_members.contains(&p.id))
+        .filter(|p| workspace || same(&manifest, &p.manifest_path.to_string_lossy()))
+        .collect();
+    if packages.is_empty() {
+        return Err(Error::NoPackage(remote.uri(&manifest)));
+    }
+    let pkg_paths: Vec<(String, Vec<String>)> = packages
+        .iter()
+        .map(|p| {
+            let manifest_str = p.manifest_path.to_string_lossy();
+            let dir = ssh::posix_parent(&manifest_str).to_string();
+            let targets = p
+                .targets
+                .iter()
+                .map(|t| t.src_path.to_string_lossy().into_owned())
+                .collect();
+            (dir, targets)
+        })
+        .collect();
+    let requests: Vec<PackageRequest<'_>> = pkg_paths
+        .iter()
+        .map(|(dir, targets)| PackageRequest {
+            dir,
+            targets: targets.iter().map(String::as_str).collect(),
+        })
+        .collect();
+    status(&format!("fetching sources ({})", remote.dest));
+    let target_dir = meta.target_directory.to_string_lossy();
+    let fetched = remote.fetch_sources(&target_dir, &requests)?;
+
+    let mut reports = Vec::new();
+    for (i, (package, files)) in packages.iter().zip(fetched).enumerate() {
+        status(&format!(
+            "analyzing {} ({}/{})",
+            package.name,
+            i + 1,
+            packages.len()
+        ));
+        let analysis = analyze(&[remote_input(package, &meta, files)]);
+        for e in &analysis.errors {
+            note(&format!("warning: {}: {e}", package.name));
+        }
+        reports.push(analysis.report);
+    }
+    let dir = ssh::posix_parent(&manifest);
+    let name = ssh::posix_file_name(dir).unwrap_or("project");
+    let display_path = remote.uri(dir);
+    finish(name, &display_path, &reports, out)
+}
+
+fn finish(name: &str, path: &str, reports: &[Report], out: Option<&Path>) -> Result<(), Error> {
     let Some(out) = out else {
-        return save(&manifest, &reports);
+        return save(name, path, reports);
     };
-    for report in &reports {
+    for report in reports {
         if out == Path::new("-") {
             let json = serde_json::to_string(report).map_err(Error::Encode)?;
             let _held = wiped();
@@ -348,16 +468,8 @@ fn write(path: &Path, contents: &str) -> Result<(), Error> {
 }
 
 /// Keeps the project's reports in the store, in place of its last ones, and lists it in the index.
-fn save(manifest: &Path, reports: &[Report]) -> Result<(), Error> {
+fn save(name: &str, path: &str, reports: &[Report]) -> Result<(), Error> {
     let home = home()?;
-    let manifest = manifest
-        .canonicalize()
-        .unwrap_or_else(|_| manifest.to_path_buf());
-    let dir = manifest.parent().unwrap_or(Path::new("."));
-    let path = dir.display().to_string();
-    let name = dir
-        .file_name()
-        .map_or("project".into(), |name| name.to_string_lossy());
     // The name for reading, and a hash of the path (FNV-1a) to tell same-named projects apart.
     let slug: String = name
         .chars()
@@ -395,8 +507,8 @@ fn save(manifest: &Path, reports: &[Report]) -> Result<(), Error> {
     entries.retain(|e| e.id != id && script(&e.id).exists());
     entries.push(Entry {
         id,
-        name: name.into_owned(),
-        path,
+        name: name.to_string(),
+        path: path.to_string(),
         time: SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_or(0, |since| since.as_millis() as u64),
@@ -437,6 +549,24 @@ fn launch() -> Result<(), Error> {
     }
 }
 
+/// Remote `cargo metadata` with dependencies resolved, falling back to `--no-deps`.
+fn remote_metadata(remote: &Remote) -> Result<(String, Metadata), Error> {
+    let decode = |(manifest, json): (String, Vec<u8>)| {
+        let meta = serde_json::from_slice(&json).map_err(Error::Metadata)?;
+        Ok((manifest, meta))
+    };
+    match remote.metadata(&[]) {
+        Ok(pair) => decode(pair),
+        Err(err @ SshError::Transport { .. }) => Err(err.into()),
+        Err(err @ SshError::Cargo { .. }) => {
+            let first: Error = err.into();
+            let pair = remote.metadata(&["--no-deps"])?;
+            note(&format!("warning: dependency graph omitted: {first}"));
+            decode(pair)
+        }
+    }
+}
+
 /// `cargo metadata` with dependencies resolved, or without if they can't be (e.g. offline).
 fn metadata(manifest: &Path) -> Result<Metadata, Error> {
     query(manifest, &[]).or_else(|e| {
@@ -449,7 +579,7 @@ fn metadata(manifest: &Path) -> Result<Metadata, Error> {
 fn query(manifest: &Path, flags: &[&str]) -> Result<Metadata, Error> {
     let cargo = env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
     let failed = |message: String| Error::Cargo {
-        manifest: manifest.to_path_buf(),
+        manifest: manifest.display().to_string(),
         message,
     };
     let output = Command::new(cargo)
@@ -464,6 +594,60 @@ fn query(manifest: &Path, flags: &[&str]) -> Result<Metadata, Error> {
         ));
     }
     serde_json::from_slice(&output.stdout).map_err(Error::Metadata)
+}
+
+/// Builds a [`CrateInput`] from files already fetched over SSH.
+fn remote_input(package: &Package, meta: &Metadata, fetched: Vec<RemoteFile>) -> CrateInput {
+    let manifest = package.manifest_path.to_string_lossy();
+    let dir = ssh::posix_parent(&manifest);
+    let ws_root = meta.workspace_root.to_string_lossy();
+    let base = match ssh::posix_relative(&ws_root, dir).is_some() {
+        true => ws_root.as_ref(),
+        false => dir,
+    };
+    let mut files = Vec::new();
+    for entry in fetched {
+        match entry {
+            RemoteFile::Ok { path, bytes } => {
+                let Some(rel) = ssh::posix_relative(base, &path) else {
+                    note(&format!(
+                        "warning: {}: {}",
+                        package.name,
+                        Error::Outside(path)
+                    ));
+                    continue;
+                };
+                match String::from_utf8(bytes) {
+                    Ok(text) => files.push(Source { path: rel, text }),
+                    Err(e) => note(&format!("warning: {}: {path}: {e}", package.name)),
+                }
+            }
+            RemoteFile::Err { path, message } => {
+                if ssh::posix_relative(base, &path).is_none() {
+                    note(&format!(
+                        "warning: {}: {}",
+                        package.name,
+                        Error::Outside(path)
+                    ));
+                } else {
+                    note(&format!("warning: {}: {path}: {message}", package.name));
+                }
+            }
+        }
+    }
+    CrateInput {
+        name: package.name.clone(),
+        version: package.version.clone(),
+        path: ssh::posix_relative(base, dir).unwrap_or_else(|| ".".into()),
+        dependencies: package.dependencies.iter().map(dependency).collect(),
+        packages: packages(package, meta),
+        roots: package
+            .targets
+            .iter()
+            .filter_map(|t| ssh::posix_relative(base, &t.src_path.to_string_lossy()))
+            .collect(),
+        files,
+    }
 }
 
 /// Reads the package's sources. Unreadable files are skipped with a warning.
@@ -486,7 +670,7 @@ fn input(package: &Package, meta: &Metadata) -> CrateInput {
             note(&format!(
                 "warning: {}: {}",
                 package.name,
-                Error::Outside(path)
+                Error::Outside(path.display().to_string())
             ));
             continue;
         };

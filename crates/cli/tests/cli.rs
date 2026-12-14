@@ -246,3 +246,208 @@ fn open_follows_the_report() {
     // No terminal, no spinner.
     assert!(output.stderr.is_empty());
 }
+
+#[cfg(unix)]
+mod ssh {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    /// Writes a mock `ssh` binary that logs its arguments and executes `sh -s` locally.
+    fn fake_ssh(dir: &Path, name: &str, log: &Path) -> std::path::PathBuf {
+        std::fs::create_dir_all(dir).unwrap();
+        let script = dir.join(name);
+        let content = format!(
+            "#!/bin/sh\n\
+             printf '%s\\n' \"$*\" >> '{}'\n\
+             while [ $# -gt 0 ]; do\n\
+               case \"$1\" in\n\
+                 -T|-C) shift ;;\n\
+                 -p) shift 2 ;;\n\
+                 --) shift; break ;;\n\
+                 *) break ;;\n\
+               esac\n\
+             done\n\
+             # Skip destination host and execute the remote command locally.\n\
+             shift\n\
+             exec \"$@\"\n",
+            log.display()
+        );
+        std::fs::write(&script, content).unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        script
+    }
+
+    #[test]
+    fn remote_workspace_matches_local_report() {
+        let tmp = Path::new(env!("CARGO_TARGET_TMPDIR")).join("ssh-workspace");
+        let _ = std::fs::remove_dir_all(&tmp);
+        let log = tmp.join("ssh.log");
+        let ssh = fake_ssh(&tmp, "ssh.sh", &log);
+
+        let local = reports("../..");
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../..")
+            .canonicalize()
+            .unwrap();
+        let url = format!("ssh://deploy@fake-vps:2222{}", root.display());
+
+        let output = Command::new(env!("CARGO_BIN_EXE_rust-view"))
+            .args([&url, "-o", "-"])
+            .env("SSH", &ssh)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let remote: Vec<Report> = String::from_utf8(output.stdout)
+            .unwrap()
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect();
+        assert_eq!(serde_json::to_value(&remote).unwrap(), serde_json::to_value(&local).unwrap());
+
+        // Expect 2 SSH round trips total (cargo metadata + bulk source fetch), with port & host.
+        let calls: Vec<_> = std::fs::read_to_string(&log)
+            .unwrap()
+            .lines()
+            .map(String::from)
+            .collect();
+        assert_eq!(calls.len(), 2, "{calls:#?}");
+        assert!(calls.iter().all(|c| c == "-T -C -p 2222 -- deploy@fake-vps sh -s"));
+    }
+
+    #[test]
+    fn remote_scp_crate_and_tilde_path() {
+        let tmp = Path::new(env!("CARGO_TARGET_TMPDIR")).join("ssh-scp");
+        let _ = std::fs::remove_dir_all(&tmp);
+        let log = tmp.join("ssh.log");
+        let ssh = fake_ssh(&tmp, "ssh.sh", &log);
+
+        let core_dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../core")
+            .canonicalize()
+            .unwrap();
+        let scp_target = format!("fake-vps:{}/Cargo.toml", core_dir.display());
+
+        let output = Command::new(env!("CARGO_BIN_EXE_rust-view"))
+            .args([&scp_target, "-o", "-"])
+            .env("SSH", &ssh)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let got: Vec<Report> = String::from_utf8(output.stdout)
+            .unwrap()
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect();
+        assert_eq!(names(&got), ["rust-view-core"]);
+
+        // Test `~/` expansion via `ssh://host/~/...` using fake HOME pointing to crates/.
+        let crates_dir = core_dir.parent().unwrap();
+        let output = Command::new(env!("CARGO_BIN_EXE_rust-view"))
+            .args(["ssh://fake-vps/~/core", "-o", "-"])
+            .env("SSH", &ssh)
+            .env("HOME", crates_dir)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let tilde_got: Vec<Report> = String::from_utf8(output.stdout)
+            .unwrap()
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect();
+        assert_eq!(names(&tilde_got), ["rust-view-core"]);
+    }
+
+    #[test]
+    fn remote_store_deduplicates_across_syntaxes_and_separates_from_local() {
+        let tmp = Path::new(env!("CARGO_TARGET_TMPDIR")).join("ssh-store");
+        let _ = std::fs::remove_dir_all(&tmp);
+        let home = tmp.join("store");
+        let log = tmp.join("ssh.log");
+        let ssh = fake_ssh(&tmp, "ssh.sh", &log);
+
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../..")
+            .canonicalize()
+            .unwrap();
+        let scp = format!("fake-vps:{}", root.display());
+        let url = format!("ssh://fake-vps{}", root.display());
+
+        let run = |target: &str| {
+            let output = Command::new(env!("CARGO_BIN_EXE_rust-view"))
+                .arg(target)
+                .env("RUST_VIEW_HOME", &home)
+                .env("SSH", &ssh)
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+        };
+
+        run(&scp);
+        run(&url);
+        let index = handed(&home.join("index.js"), "index");
+        let entries = index.as_array().unwrap();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0]["path"], url);
+        assert_eq!(entries[0]["name"], root.file_name().unwrap().to_str().unwrap());
+
+        // Local checkout of the same project gets a distinct entry.
+        run(root.to_str().unwrap());
+        let entries = handed(&home.join("index.js"), "index");
+        assert_eq!(entries.as_array().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn ssh_transport_error_fails_fast_without_retrying() {
+        let tmp = Path::new(env!("CARGO_TARGET_TMPDIR")).join("ssh-fail");
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        let log = tmp.join("calls.log");
+        let ssh = tmp.join("fail-ssh.sh");
+        std::fs::write(
+            &ssh,
+            format!(
+                "#!/bin/sh\necho call >> '{}'\necho 'ssh: connect to host bad: Connection refused' >&2\nexit 255\n",
+                log.display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&ssh, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        let output = Command::new(env!("CARGO_BIN_EXE_rust-view"))
+            .args(["bad:/srv/app", "-o", "-"])
+            .env("SSH", &ssh)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(1));
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains("ssh: connect to host bad"), "{stderr}");
+        // Should not retry with `--no-deps` when SSH itself exited 255.
+        assert_eq!(std::fs::read_to_string(&log).unwrap().lines().count(), 1);
+    }
+
+    #[test]
+    fn malformed_ssh_url_is_usage_error() {
+        let output = Command::new(env!("CARGO_BIN_EXE_rust-view"))
+            .arg("ssh://vps")
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(2));
+        assert!(String::from_utf8_lossy(&output.stderr).starts_with("error: "));
+    }
+}
