@@ -6,7 +6,7 @@ import { Button, Tag } from './flint'
 import { Flow } from './flow'
 import { Items } from './items'
 import { Overview } from './overview'
-import { type Loaded, VERSION, describe, load, merge } from './report'
+import { type LoadError, type Loaded, VERSION, describe, load, merge } from './report'
 import { type Entry, STORED, list, read } from './store'
 
 const SCREENS = [
@@ -82,6 +82,8 @@ function Projects(props: { entries: Entry[]; picked: string | null; onPick: (e: 
 function App() {
   const [screen, setScreen] = useState(current)
   const [loaded, setLoaded] = useState(EMPTY)
+  // Why the last load showed nothing, until the screen changes: what is on screen is not what failed.
+  const [failed, setFailed] = useState<LoadError[]>([])
   const [entries, setEntries] = useState<Entry[]>([])
   const [picked, setPicked] = useState<string | null>(null)
   const [listing, setListing] = useState(false)
@@ -92,8 +94,9 @@ function App() {
 
   /** Shows `next`, or keeps what is on screen when none of it could be read. */
   const show = (next: Loaded, id: string | null) => {
-    setLoaded(prev => (next.crates.length ? next : { ...prev, errors: next.errors }))
+    setFailed(next.crates.length ? [] : next.errors)
     if (!next.crates.length) return false
+    setLoaded(next)
     setPicked(id)
     setListing(false)
     return true
@@ -120,7 +123,10 @@ function App() {
   }
 
   useEffect(() => {
-    const onHash = () => setScreen(current())
+    const onHash = () => {
+      setScreen(current())
+      setFailed([])
+    }
     // The browser may bring this tab back instead of loading the page again, so a report the CLI wrote since is
     // shown on return.
     const onReturn = async () => {
@@ -142,7 +148,9 @@ function App() {
     }
   }, [])
 
-  const { crates, errors } = loaded
+  const { crates } = loaded
+  const errors = failed.length ? failed : loaded.errors
+  const project = entries.find(e => e.id === picked)?.name
   const choosing = listing || crates.length === 0
   return (
     <div
@@ -161,13 +169,16 @@ function App() {
             className="side-item"
             href={`#${s.id}`}
             aria-current={s === screen && !choosing ? 'page' : undefined}
-            onClick={() => setListing(false)}
+            onClick={() => {
+              setListing(false)
+              setFailed([])
+            }}
           >
             {s.label}
           </a>
         ))}
         <div className="side-foot">
-          <span className="small">{entries.find(e => e.id === picked)?.name}</span>
+          {project && <span className="small">{project}</span>}
           <span className="label">{crates.length === 1 ? '1 crate loaded' : `${crates.length} crates loaded`}</span>
           <Button
             size="sm"

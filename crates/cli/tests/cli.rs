@@ -142,6 +142,49 @@ fn no_arguments_prints_usage() {
     assert!(String::from_utf8_lossy(&output.stderr).starts_with("usage: "));
 }
 
+/// A parse error is the only word on its file, and a file two targets share warns once.
+#[test]
+fn warnings_are_not_repeated() {
+    let project = Path::new(env!("CARGO_TARGET_TMPDIR")).join("warnings");
+    let _ = std::fs::remove_dir_all(&project);
+    let write = |path: &str, text: &str| {
+        let path = project.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    write(
+        "Cargo.toml",
+        "[package]\nname = \"warnings\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n\
+         [[bin]]\nname = \"one\"\npath = \"src/main.rs\"\n\n\
+         [[bin]]\nname = \"two\"\npath = \"src/main.rs\"\n\n[workspace]\n",
+    );
+    write("src/main.rs", "mod bad;\nmod gone;\nfn main() {}\n");
+    write("src/bad.rs", "fn (\n");
+    write("src/bad/child.rs", "");
+    write("tests/x.rs", "mod common;\n");
+    write("tests/y.rs", "mod common;\n");
+    write("tests/common/mod.rs", "mod lost;\n");
+    let output = Command::new(env!("CARGO_BIN_EXE_rust-view"))
+        .arg(&project)
+        .args(["-o", "-"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    let warnings: Vec<_> = stderr.lines().collect();
+    assert!(
+        matches!(
+            warnings[..],
+            [
+                parse,
+                "warning: warnings: src/main.rs: no file for module `crate::gone`",
+                "warning: warnings: tests/common/mod.rs: no file for module `crate::common::lost`",
+            ] if parse.starts_with("warning: warnings: src/bad.rs:1: ")
+        ),
+        "{stderr}"
+    );
+}
+
 /// The value a store script hands the page: `rustView.<call>(<value>)`.
 fn handed(path: &Path, call: &str) -> serde_json::Value {
     let text = std::fs::read_to_string(path).unwrap();

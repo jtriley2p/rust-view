@@ -38,11 +38,17 @@ type Mod = {
 }
 /** A module as drawn. `items` are those on show: none while it is closed; `count` is how many it would show open. */
 type Row = { mod: Mod; x: number; y: number; width: number; height: number; parent: Row | null; items: Item[]; count: number }
-/** The focused item passing from one module to another that imports it; `via` a re-export if not from its definition. */
-type Flow = { from: string; to: string; via: boolean }
+/**
+ * The focused item passing from one module to another that imports it; `via` a re-export if not from its definition.
+ * A `link` is to a module that re-exports it with no import: one in the file that defines it.
+ */
+type Flow = { from: string; to: string; via: boolean; link?: boolean }
 
 /** Module paths repeat across a crate's targets, and root files across crates, so a module is keyed by both too. */
 const key = (crate: string, root: string, module: string) => `${crate} ${root} ${module}`
+
+/** `path` as it is under the crate's directory `dir`; whole if it is outside it. */
+export const under = (dir: string, path: string) => (path.startsWith(`${dir}/`) ? path.slice(dir.length + 1) : path)
 
 /** Each target's module tree. Modules that define, import, and re-export nothing (test code) are left out. */
 const build = (crates: Crate[]): Mod[] => {
@@ -71,8 +77,7 @@ const build = (crates: Crate[]): Mod[] => {
       )
     }
     const shown = targets.filter(kept)
-    const dir = `${crate.path}/`
-    if (shown.length > 1) for (const t of shown) t.note = t.file?.path.replace(dir, '') ?? ''
+    if (shown.length > 1) for (const t of shown) t.note = t.file ? under(crate.path, t.file.path) : ''
     return shown
   })
 }
@@ -102,6 +107,8 @@ const follow = (item: Item, files: File[]): { flows: Flow[]; exporters: number }
         const name = hop.name === at.name ? r.name : hop.name === '*' && globs(f) ? at.name : null
         if (name === null) continue
         exporters.add(f.path)
+        // No import is reported within a file, so a re-export there is what joins the two modules.
+        if (f.path === at.file) flows.push({ from, to: key(item.crate, item.root, f.module), via, link: true })
         todo.push({ module: f.module, file: f.path, name })
       }
     }
@@ -195,8 +202,8 @@ export function Items({ crates }: { crates: Crate[] }) {
   /** With re-exports off, every importer is reached straight from the definition. */
   const flows = useMemo(() => {
     if (reexports) return traced
-    const ends = new Set(traced.map(f => f.to).filter(to => to !== home))
-    return [...ends].map(to => ({ from: home, to, via: false }))
+    const ends = new Set(traced.filter(f => !f.link && f.to !== home).map(f => f.to))
+    return [...ends].map((to): Flow => ({ from: home, to, via: false }))
   }, [traced, reexports, home])
 
   if (rows.length === 0) {
@@ -231,7 +238,8 @@ export function Items({ crates }: { crates: Crate[] }) {
   const reached = new Set(flows.flatMap(f => [f.from, f.to]))
   const state = (id: string) => (!item ? '' : id === home ? 'focus' : reached.has(id) ? 'down' : 'off')
 
-  const importers = new Set(traced.map(f => f.to)).size
+  /** Counted as drawn: a link is no import, and with re-exports off the item's own module is not reached. */
+  const importers = new Set(flows.filter(f => !f.link).map(f => f.to)).size
   const summary = item
     ? `${item.name} is defined in ${item.module}, imported by ${count(importers, 'module')}`
       + (exporters ? ` and re-exported by ${exporters}.` : '.')

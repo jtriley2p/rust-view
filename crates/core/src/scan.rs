@@ -82,7 +82,7 @@ pub struct Scan {
 /// type inside them.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Ty {
-    /// `a::B<C, D>`, with the type arguments of its last segment.
+    /// `a::B<C, D>`, with the type arguments of its last segment. `path` as in [`Use`].
     Path { path: Vec<String>, args: Vec<Ty> },
     /// `&T`, or `&mut T` if `mutable`.
     Ref { mutable: bool, to: Box<Ty> },
@@ -94,11 +94,8 @@ impl Ty {
     fn of(ty: &syn::Type) -> Ty {
         match ty {
             syn::Type::Path(p) if p.qself.is_none() => Ty::Path {
-                path: p
-                    .path
-                    .segments
-                    .iter()
-                    .map(|s| s.ident.to_string())
+                path: global(&p.path.leading_colon)
+                    .chain(p.path.segments.iter().map(|s| s.ident.to_string()))
                     .collect(),
                 args: p.path.segments.last().map(type_args).unwrap_or_default(),
             },
@@ -153,17 +150,17 @@ pub struct Field {
 pub struct Alias {
     pub scope: Vec<String>,
     pub name: String,
-    pub generics: Vec<String>,
+    /// Type parameters, each with its default.
+    pub generics: Vec<(String, Option<Ty>)>,
     pub ty: Ty,
 }
 
-/// A named item. `scope` is the chain of inline modules enclosing it.
+/// A named item outside fn bodies. `scope` is the chain of inline modules enclosing it.
 #[derive(Debug)]
 pub struct Def {
     pub scope: Vec<String>,
     pub name: String,
-    /// None for a `mod`, an unnamed `const`, an item local to a block, and a name scraped
-    /// from a macro body.
+    /// None for a `mod`, an unnamed `const`, and a name scraped from a macro body.
     pub kind: Option<ItemKind>,
     /// Has a visibility modifier; `#[macro_export]` for a macro.
     pub public: bool,
@@ -189,13 +186,13 @@ pub struct Mod {
 #[derive(Debug)]
 pub struct Use {
     pub scope: Vec<String>,
-    /// Path segments; a glob's stop before the `*`.
+    /// Path segments; a glob's stop before the `*`. A leading `::` is an empty first segment.
     pub path: Vec<String>,
     /// Name brought into scope; `*` for a glob.
     pub name: String,
-    /// Has a visibility modifier, so it re-exports.
+    /// Has a visibility modifier outside fn bodies, so it re-exports.
     pub public: bool,
-    /// A `use` declaration, which brings `name` into scope.
+    /// A `use` declaration outside fn bodies, which brings `name` into its module's scope.
     pub declared: bool,
 }
 
@@ -316,11 +313,12 @@ impl Visitor {
         visit::visit_item(self, item)
     }
 
-    /// Records a type's fields, or an alias's target.
+    /// Records a type's fields, or an alias's target. Test-only fields and variants are left out.
     fn shape(&mut self, item: &Item) {
         // `prefix` is `Variant.` in an enum.
         let mut fields = |owner: &syn::Ident, generics, prefix: &str, fields: &syn::Fields| {
-            for (n, f) in fields.iter().enumerate() {
+            let kept = fields.iter().filter(|f| !is_test_code(&f.attrs));
+            for (n, f) in kept.enumerate() {
                 let name = f.ident.as_ref().map_or(n.to_string(), |i| i.to_string());
                 self.out.fields.push(Field {
                     scope: self.scope.clone(),
@@ -340,13 +338,18 @@ impl Visitor {
             Item::Enum(i) => i
                 .variants
                 .iter()
+                .filter(|v| !is_test_code(&v.attrs))
                 .for_each(|v| fields(&i.ident, &i.generics, &format!("{}.", v.ident), &v.fields)),
-            Item::Type(i) => self.out.aliases.push(Alias {
-                scope: self.scope.clone(),
-                name: i.ident.to_string(),
-                generics: type_params(&i.generics),
-                ty: Ty::of(&i.ty),
-            }),
+            Item::Type(i) => {
+                let default = |p: &syn::TypeParam| p.default.as_ref().map(|(_, ty)| Ty::of(ty));
+                let params = i.generics.type_params();
+                self.out.aliases.push(Alias {
+                    scope: self.scope.clone(),
+                    name: i.ident.to_string(),
+                    generics: params.map(|p| (p.ident.to_string(), default(p))).collect(),
+                    ty: Ty::of(&i.ty),
+                })
+            }
             _ => {}
         }
     }
@@ -378,11 +381,15 @@ impl Visitor {
         });
     }
 
+    /// Records a name its module defines; a block's items are the block's own.
     fn def(&mut self, name: String, kind: Option<ItemKind>, public: bool) {
+        if self.blocks > 0 {
+            return;
+        }
         self.out.defs.push(Def {
             scope: self.scope.clone(),
             name,
-            kind: kind.filter(|_| self.blocks == 0),
+            kind,
             public,
         });
     }
@@ -466,7 +473,7 @@ impl Visitor {
             path,
             name,
             public,
-            declared: true,
+            declared: self.blocks == 0,
         });
     }
 }
@@ -509,15 +516,55 @@ impl<'ast> Visit<'ast> for Visitor {
     }
 
     fn visit_item_use(&mut self, i: &'ast syn::ItemUse) {
-        let public = !matches!(i.vis, syn::Visibility::Inherited);
-        self.use_tree(&i.tree, &mut Vec::new(), public);
+        let public = self.blocks == 0 && !matches!(i.vis, syn::Visibility::Inherited);
+        let mut prefix = global(&i.leading_colon).collect();
+        self.use_tree(&i.tree, &mut prefix, public);
         visit::visit_item_use(self, i);
     }
 
-    fn visit_impl_item_fn(&mut self, i: &'ast syn::ImplItemFn) {
-        if is_test_code(&i.attrs) {
-            return self.test_region(line_range(i), |v| visit::visit_impl_item_fn(v, i));
+    fn visit_impl_item(&mut self, i: &'ast syn::ImplItem) {
+        let attrs = match i {
+            syn::ImplItem::Const(i) => &i.attrs,
+            syn::ImplItem::Fn(i) => &i.attrs,
+            syn::ImplItem::Type(i) => &i.attrs,
+            syn::ImplItem::Macro(i) => &i.attrs,
+            _ => &[][..],
+        };
+        match is_test_code(attrs) {
+            true => self.test_region(line_range(i), |v| visit::visit_impl_item(v, i)),
+            false => visit::visit_impl_item(self, i),
         }
+    }
+
+    fn visit_trait_item(&mut self, i: &'ast syn::TraitItem) {
+        let attrs = match i {
+            syn::TraitItem::Const(i) => &i.attrs,
+            syn::TraitItem::Fn(i) => &i.attrs,
+            syn::TraitItem::Type(i) => &i.attrs,
+            syn::TraitItem::Macro(i) => &i.attrs,
+            _ => &[][..],
+        };
+        match is_test_code(attrs) {
+            true => self.test_region(line_range(i), |v| visit::visit_trait_item(v, i)),
+            false => visit::visit_trait_item(self, i),
+        }
+    }
+
+    fn visit_field(&mut self, i: &'ast syn::Field) {
+        match is_test_code(&i.attrs) {
+            true => self.test_region(line_range(i), |v| visit::visit_field(v, i)),
+            false => visit::visit_field(self, i),
+        }
+    }
+
+    fn visit_variant(&mut self, i: &'ast syn::Variant) {
+        match is_test_code(&i.attrs) {
+            true => self.test_region(line_range(i), |v| visit::visit_variant(v, i)),
+            false => visit::visit_variant(self, i),
+        }
+    }
+
+    fn visit_impl_item_fn(&mut self, i: &'ast syn::ImplItemFn) {
         self.out.metrics.items.method += 1;
         self.sig(&i.sig, true);
         visit::visit_impl_item_fn(self, i);
@@ -547,7 +594,9 @@ impl<'ast> Visit<'ast> for Visitor {
             && self.blocks == 0
         {
             let error = i.items.iter().find_map(|item| match item {
-                syn::ImplItem::Type(t) if name == "TryFrom" && t.ident == "Error" => {
+                syn::ImplItem::Type(t)
+                    if name == "TryFrom" && t.ident == "Error" && !is_test_code(&t.attrs) =>
+                {
                     Some(Ty::of(&t.ty))
                 }
                 _ => None,
@@ -665,7 +714,14 @@ impl<'ast> Visit<'ast> for TakesFn {
             name.as_deref(),
             Some("Fn" | "FnMut" | "FnOnce" | "AsyncFn" | "AsyncFnMut" | "AsyncFnOnce")
         );
+        // One may sit in the bound's arguments: `impl Into<fn()>`.
+        visit::visit_trait_bound(self, i);
     }
+}
+
+/// A leading `::` as the empty first segment of a path.
+fn global(colon: &Option<Token![::]>) -> impl Iterator<Item = String> {
+    colon.iter().map(|_| String::new())
 }
 
 /// The type arguments of a path segment: `A` and `B` in `Map<A, B>`.
@@ -881,7 +937,8 @@ mod tests {
         );
         let untyped: Vec<_> = s.defs.iter().filter(|d| d.kind.is_none()).collect();
         let names: Vec<_> = untyped.iter().map(|d| d.name.as_str()).collect();
-        assert_eq!(names, ["Local", "_", "m"]);
+        // `Local` is its block's own, not the module's.
+        assert_eq!(names, ["_", "m"]);
     }
 
     #[test]
@@ -1099,5 +1156,110 @@ fn c() {}
         let e = scan("fn ok() {}\nfn 1() {}\n").unwrap_err();
         assert_eq!(e.span().start().line, 2);
         assert!(scan("let s = \"unterminated;\n").is_err());
+    }
+
+    #[test]
+    fn test_members_are_excluded() {
+        let text = "\
+trait T {
+    #[cfg(test)]
+    fn a(&self) { x.unwrap(); }
+    #[cfg(test)]
+    fn b(&self, f: fn());
+    #[cfg(test)]
+    const X: u8 = Some(1).unwrap();
+    #[cfg(test)]
+    type Y;
+    fn c(&self);
+}
+impl T for A {
+    #[cfg(test)]
+    const X: u8 = Some(1).unwrap();
+    #[cfg(test)]
+    type Y = B;
+    #[cfg(test)]
+    fn a(&self) { x.unwrap(); }
+    fn c(&self) {}
+}
+impl TryFrom<A> for B {
+    #[cfg(test)]
+    type Error = X;
+    #[cfg(not(test))]
+    type Error = Y;
+}
+struct A {
+    #[cfg(test)]
+    #[allow(dead_code)]
+    tx: Sender<B>,
+    rx: Receiver<B>,
+}
+enum E {
+    #[cfg(test)]
+    V { tx: Sender<B> },
+    W(
+        #[cfg(test)] Sender<B>,
+        Receiver<B>,
+    ),
+}
+";
+        let s = scan(text).unwrap();
+        let m = s.metrics;
+        assert_eq!(
+            m.items,
+            Items {
+                r#struct: 1,
+                r#enum: 1,
+                r#trait: 1,
+                r#impl: 2,
+                method: 2,
+                ..Default::default()
+            }
+        );
+        assert_eq!(m.error_handling, ErrorHandling::default());
+        assert_eq!(m.functional, Functional::default());
+        assert_eq!(m.suppressions, Suppressions::default());
+        assert_eq!(
+            m.lines,
+            Lines {
+                code: 18,
+                test: 22,
+                doc: 0,
+                comment: 0,
+                blank: 0
+            }
+        );
+        let fields: Vec<_> = s.fields.iter().map(|f| (&*f.owner, &*f.name)).collect();
+        assert_eq!(fields, [("A", "rx"), ("E", "W.0")]);
+        let error = s.sigs.iter().find_map(|s| s.error.as_ref());
+        assert!(matches!(error, Some(Ty::Path { path, .. }) if path == &["Y"]));
+    }
+
+    #[test]
+    fn higher_order_fns() {
+        let count = |sig: &str| {
+            let s = scan(&format!("{sig} {{}}")).unwrap();
+            s.metrics.functional.higher_order_fns
+        };
+        // A fn counts once, wherever its signature names a fn type and however often.
+        for sig in [
+            "fn f(x: fn(u8))",
+            "fn f(x: impl Fn(u8))",
+            "fn f(x: Box<dyn Fn()>)",
+            "fn f(x: Vec<fn()>)",
+            "fn f(x: impl Send + Fn())",
+            "fn f(x: impl for<'a> Fn(&'a u8))",
+            "fn f<I: Iterator>(x: I) where I::Item: Fn()",
+            "fn f(x: impl Fn(fn()) -> fn(), y: fn())",
+            "fn f(x: impl Into<fn(u8)>)",
+            "fn f(x: impl Future<Output = Box<dyn Fn()>>)",
+            "fn f(x: impl Iterator<Item = fn(u8)>)",
+            "fn f<I: Iterator<Item = Box<dyn Fn()>>>(x: I)",
+            "fn f<I>(x: I) where I: IntoIterator<Item = fn()>",
+            "fn f(x: &dyn Iterator<Item = &dyn Fn()>)",
+            "fn f() -> impl Future<Output = impl Fn()>",
+        ] {
+            assert_eq!(count(sig), 1, "{sig}");
+        }
+        assert_eq!(count("fn f(x: impl Into<u8>, y: Vec<u8>) -> impl Send"), 0);
     }
 }

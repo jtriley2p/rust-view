@@ -100,13 +100,13 @@ export const describe = (e: LoadError): string => {
 type Json = Record<string, unknown>
 const isObject = (v: unknown): v is Json => typeof v === 'object' && v !== null && !Array.isArray(v)
 
-/** The first path where `v` lacks a count that `shape` has, if any. */
+/** The first path where `v` lacks a count that `shape` has, if any. A count is a whole number, zero or more. */
 const mismatch = (v: unknown, shape: object, at: string): string | null => {
   if (!isObject(v)) return at
   for (const [key, want] of Object.entries(shape)) {
     const here = `${at}.${key}`
     const bad = typeof want === 'number'
-      ? (Number.isFinite(v[key]) ? null : here)
+      ? (Number.isInteger(v[key]) && (v[key] as number) >= 0 ? null : here)
       : mismatch(v[key], want, here)
     if (bad) return bad
   }
@@ -115,22 +115,36 @@ const mismatch = (v: unknown, shape: object, at: string): string | null => {
 
 const { files: _, ...FILE_ZERO } = ZERO
 
+// The values of the enums the types above spell out.
+const ENDS: Reexport['end'][] = ['definition', 'external', 'unresolved']
+const FLOWS: Flow['kind'][] = ['fn', 'convert', 'field']
+const USES: Dependency['kind'][] = ['normal', 'dev', 'build']
+const SOURCES: Dependency['source'][] = ['registry', 'path', 'git']
+
 const strings = (v: Json, ...keys: string[]) => keys.every(k => typeof v[k] === 'string')
+/** As `strings`, for keys that may hold null. */
+const nullable = (v: Json, ...keys: string[]) => keys.every(k => v[k] === null || typeof v[k] === 'string')
+const texts = (v: unknown) => Array.isArray(v) && v.every(x => typeof x === 'string')
+const among = (v: unknown, values: readonly unknown[]) => values.includes(v)
 const each = (v: unknown, ok: (x: Json) => boolean) => Array.isArray(v) && v.every(x => isObject(x) && ok(x))
-const place = (v: unknown) => isObject(v) && strings(v, 'module', 'name')
-const port = (v: Json) => place(v.type) && strings(v, 'by') && typeof v.error === 'boolean' && typeof v.channel === 'boolean'
+const place = (v: unknown) => isObject(v) && strings(v, 'module', 'name') && nullable(v, 'file')
+const port = (v: Json) => place(v.type) && among(v.by, MODES) && typeof v.error === 'boolean' && typeof v.channel === 'boolean'
 const named = (f: unknown): f is Json =>
   isObject(f)
   && strings(f, 'path', 'module', 'root')
-  && each(f.definitions, d => strings(d, 'name', 'kind', 'module') && typeof d.public === 'boolean')
-  && each(f.imports, i => strings(i, 'module', 'file') && Array.isArray(i.names))
-  && each(f.reexports, r => strings(r, 'name', 'end') && each(r.trace, place))
-  && each(f.flows, x => strings(x, 'name', 'module', 'kind') && each(x.inputs, port) && each(x.outputs, port))
+  && each(f.definitions, d => strings(d, 'name', 'module') && among(d.kind, KINDS) && typeof d.public === 'boolean')
+  && each(f.imports, i => strings(i, 'module', 'file') && texts(i.names))
+  && each(f.reexports, r => strings(r, 'name') && among(r.end, ENDS) && each(r.trace, place))
+  && each(f.flows, x => strings(x, 'name', 'module') && among(x.kind, FLOWS) && each(x.inputs, port) && each(x.outputs, port))
 
 const versioned = (v: unknown) => isObject(v) && typeof v.name === 'string' && typeof v.version === 'string'
+const declared = (d: unknown) =>
+  isObject(d) && strings(d, 'name') && nullable(d, 'req') && among(d.kind, USES) && among(d.source, SOURCES)
 const packaged = (p: unknown) =>
-  isObject(p) && versioned(p) && each(p.dependencies, versioned)
-  && [p.authors, p.keywords, p.categories].every(Array.isArray) && isObject(p.features)
+  isObject(p) && versioned(p) && each(p.dependencies, d => versioned(d) && among(d.kind, USES))
+  && among(p.source, SOURCES) && nullable(p, 'description', 'license', 'repository', 'homepage', 'documentation')
+  && [p.authors, p.keywords, p.categories].every(texts)
+  && isObject(p.features) && Object.values(p.features).every(on => typeof on === 'boolean')
 
 /** The crates of one parsed report, or the first place it departs from the schema. */
 const crates = (file: string, report: unknown): Crate[] | LoadError => {
@@ -150,6 +164,9 @@ const crates = (file: string, report: unknown): Crate[] | LoadError => {
         .find(Boolean)
       ?? c.packages
         .map((p, j) => (packaged(p) ? null : `${at}.packages[${j}]`))
+        .find(Boolean)
+      ?? c.dependencies
+        .map((d, j) => (declared(d) ? null : `${at}.dependencies[${j}]`))
         .find(Boolean)
     if (bad) return { kind: 'shape', file, at: bad }
   }

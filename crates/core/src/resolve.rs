@@ -14,6 +14,8 @@ pub struct Index<'a> {
 #[derive(Default)]
 struct Module<'a> {
     defs: HashSet<&'a str>,
+    /// Names a path can start with: those of `defs` but fns, consts, statics, and macros.
+    prefixes: HashSet<&'a str>,
     pubs: Vec<&'a Use>,
     /// `use` declarations, private ones included.
     uses: Vec<&'a Use>,
@@ -42,6 +44,13 @@ impl<'a> Index<'a> {
             for d in &scan.defs {
                 let module = modules.entry(key(&d.scope)).or_default();
                 module.defs.insert(&d.name);
+                let value = matches!(
+                    d.kind,
+                    Some(ItemKind::Fn | ItemKind::Const | ItemKind::Static | ItemKind::Macro)
+                );
+                if !value {
+                    module.prefixes.insert(&d.name);
+                }
                 if let Some(ItemKind::Struct | ItemKind::Enum | ItemKind::Union) = d.kind {
                     module.types.insert(&d.name);
                 }
@@ -112,7 +121,7 @@ impl<'a> Index<'a> {
         let mut full = path.to_vec();
         let mut globbed = None;
         let local = matches!(first.as_str(), "crate" | "self" | "super")
-            || here.is_some_and(|m| m.defs.contains(first.as_str()));
+            || here.is_some_and(|m| m.prefixes.contains(first.as_str()));
         if !local {
             let uses = here.map(|m| &m.uses[..]).unwrap_or_default();
             if let Some(u) = uses.iter().find(|u| u.name == *first) {
@@ -127,10 +136,17 @@ impl<'a> Index<'a> {
                     name: name.clone(),
                     ..hop
                 });
+            } else if let Some(u) = uses.iter().filter(|u| u.name == "*").find(|u| {
+                let child: Vec<_> = u.path.iter().chain([first]).cloned().collect();
+                let module = self.resolve(root, from, &child);
+                module.is_some_and(|(.., rest)| rest.is_empty())
+            }) {
+                // A glob brings in the module the path starts with.
+                full.splice(..0, u.path.iter().cloned());
             }
         }
         // A lone segment from outside is a crate, not a type.
-        let lone = full.len() == 1;
+        let lone = full.iter().filter(|s| !s.is_empty()).count() == 1;
         let (trace, end) = match globbed {
             Some(hop) => self.follow(root, hop),
             None => {
@@ -178,7 +194,8 @@ impl<'a> Index<'a> {
             trace.push(hop.clone());
             // `Enum::Variant` is defined where `Enum` is.
             let name = hop.name.split("::").next().unwrap_or_default().to_string();
-            if name == "*" {
+            // A glob names its module, `self` the crate root.
+            if name == "*" || name == "self" {
                 return (trace, End::Definition);
             }
             let Some(module) = self.modules.get(&(root, hop.module.clone())) else {
@@ -218,11 +235,16 @@ impl<'a> Index<'a> {
         if u.name == "*" {
             name += if name.is_empty() { "*" } else { "::*" };
         } else if name.is_empty() {
-            // A module is re-exported; its parent defines it.
-            let (parent, last) = module.rsplit_once("::")?;
-            name = last.to_string();
-            file = self.tree.modules.get(&(root, parent.to_string()))?;
-            module = parent.to_string();
+            // A module is re-exported; its parent defines it. The crate root has none and is
+            // `crate::self`.
+            match module.rsplit_once("::") {
+                Some((parent, last)) => {
+                    name = last.to_string();
+                    file = self.tree.modules.get(&(root, parent.to_string()))?;
+                    module = parent.to_string();
+                }
+                None => name = "self".to_string(),
+            }
         }
         Some(Hop {
             module,
@@ -281,14 +303,16 @@ impl<'a> Index<'a> {
                     rest = &rest[1..];
                 }
             }
-            // Otherwise the path is relative only if `from` defines its first segment.
+            // Otherwise the path is relative only if `from` defines its first segment: as
+            // anything if it is the whole path, else as something a path can start with. A
+            // leading `::` (an empty segment) names a crate.
             first => {
-                if !self
-                    .modules
-                    .get(&(root, from.to_string()))?
-                    .defs
-                    .contains(first)
-                {
+                let here = self.modules.get(&(root, from.to_string()))?;
+                let known = match path.len() {
+                    1 => &here.defs,
+                    _ => &here.prefixes,
+                };
+                if !known.contains(first) {
                     return None;
                 }
             }
@@ -312,10 +336,12 @@ impl<'a> Index<'a> {
 
 /// The hop for a path outside the crate.
 fn external(u: &Use) -> Hop {
-    let (module, name) = match u.path.split_last() {
-        _ if u.name == "*" => (&u.path[..], "*"),
+    // A leading `::` is no part of the crate's name.
+    let path = u.path.strip_prefix(&[String::new()]).unwrap_or(&u.path);
+    let (module, name) = match path.split_last() {
+        _ if u.name == "*" => (path, "*"),
         Some((name, module)) if !module.is_empty() => (module, name.as_str()),
-        _ => (&u.path[..], u.path.first().map_or("", String::as_str)),
+        _ => (path, path.first().map_or("", String::as_str)),
     };
     Hop {
         module: module.join("::"),
@@ -326,7 +352,7 @@ fn external(u: &Use) -> Hop {
 
 #[cfg(test)]
 mod tests {
-    use crate::report::End;
+    use crate::report::{End, File, Hop, Port, Reexport};
     use crate::{CrateInput, Source, analyze};
 
     const LIB: &str = "
@@ -479,6 +505,312 @@ mod tests {
                 "Loop = crate::b::Loop in src/b.rs > crate::a::Loop in src/a.rs (Unresolved)",
                 "Ext = serde::de::Error in - (External)",
             ]
+        );
+    }
+
+    fn analyzed(files: &[(&str, &str)]) -> Vec<File> {
+        let analysis = analyze(&[CrateInput {
+            name: "k".into(),
+            version: "0.1.0".into(),
+            path: ".".into(),
+            dependencies: vec![],
+            packages: vec![],
+            roots: vec!["src/lib.rs".into()],
+            files: files
+                .iter()
+                .map(|(path, text)| Source {
+                    path: format!("src/{path}"),
+                    text: text.to_string(),
+                })
+                .collect(),
+        }]);
+        assert_eq!(analysis.errors, []);
+        analysis.report.crates.into_iter().next().unwrap().files
+    }
+
+    fn hop(h: &Hop) -> String {
+        format!(
+            "{}::{} in {}",
+            h.module,
+            h.name,
+            h.file.as_deref().unwrap_or("-")
+        )
+    }
+
+    fn imports(f: &File) -> Vec<String> {
+        f.imports
+            .iter()
+            .map(|i| format!("{} {:?}", i.module, i.names))
+            .collect()
+    }
+
+    fn reexports(f: &File) -> Vec<String> {
+        let trace = |r: &Reexport| r.trace.iter().map(hop).collect::<Vec<_>>().join(" > ");
+        f.reexports
+            .iter()
+            .map(|r| format!("{} = {} ({:?})", r.name, trace(r), r.end))
+            .collect()
+    }
+
+    /// `name: inputs > outputs`, each type in full.
+    fn flows(f: &File) -> Vec<String> {
+        let ports = |p: &[Port]| p.iter().map(|p| hop(&p.ty)).collect::<Vec<_>>().join(", ");
+        f.flows
+            .iter()
+            .map(|f| format!("{}: {} > {}", f.name, ports(&f.inputs), ports(&f.outputs)))
+            .collect()
+    }
+
+    #[test]
+    fn block_local_items_stay_local() {
+        const BY_NAME: &str = "pub use crate::error::Error;";
+        const TRACED: &str = "Error = crate::error::Error in src/error.rs (Definition)";
+        for (import, local, reexport) in [
+            (BY_NAME, "fn helper() { struct Error; }", TRACED),
+            (BY_NAME, "impl S { fn m() { enum Error {} } }", TRACED),
+            (BY_NAME, "const X: u8 = { struct Error; 0 };", TRACED),
+            (BY_NAME, "fn helper() { fn Error() {} }", TRACED),
+            (
+                "pub use crate::error::*;",
+                "fn helper() { struct Error; }",
+                "* = crate::error::* in src/error.rs (Definition)",
+            ),
+        ] {
+            let m = format!("{import} pub fn run() -> Result<(), Error> {{ Ok(()) }} {local}");
+            let files = analyzed(&[
+                ("lib.rs", "mod error; mod m; mod user;"),
+                ("error.rs", "pub struct Error;"),
+                ("m.rs", &m),
+                ("user.rs", "use crate::m::Error; pub fn f(e: Error) {}"),
+            ]);
+            let [_, _, m, user] = &files[..] else {
+                panic!()
+            };
+            let error = "crate::error::Error in src/error.rs";
+            assert_eq!(flows(m), [format!("run:  > {error}")], "{local}");
+            assert_eq!(flows(user), [format!("f: {error} > ")], "{local}");
+            assert_eq!(reexports(m), [reexport], "{local}");
+        }
+        // The module's own item still shadows a glob.
+        let files = analyzed(&[
+            ("lib.rs", "mod error; mod m;"),
+            ("error.rs", "pub struct Error;"),
+            (
+                "m.rs",
+                "use crate::error::*; pub struct Error; pub fn run() -> Result<(), Error> { Ok(()) }",
+            ),
+        ]);
+        assert_eq!(flows(&files[2]), ["run:  > crate::m::Error in src/m.rs"]);
+    }
+
+    #[test]
+    fn block_local_uses_stay_local() {
+        let m = |text: &str| {
+            let files = analyzed(&[
+                ("lib.rs", "mod a; mod b; mod m; pub use m::Bar;"),
+                ("a.rs", "pub struct Foo;"),
+                ("b.rs", "pub struct Foo; pub struct Bar;"),
+                ("m.rs", text),
+            ]);
+            let [lib, _, _, m] = &files[..] else { panic!() };
+            (flows(m), imports(m), reexports(m), reexports(lib))
+        };
+        let foo = ["run: crate::a::Foo in src/a.rs > "];
+        let (flows, imports, ..) =
+            m("fn helper() { use crate::b::Foo; } use crate::a::Foo; pub fn run(x: Foo) {}");
+        assert_eq!(flows, foo);
+        // The file still imports what a block does.
+        assert_eq!(imports, [r#"crate::a ["Foo"]"#, r#"crate::b ["Foo"]"#]);
+        let (flows, ..) =
+            m("fn helper() { use crate::b::Foo; } use crate::a::*; pub fn run(x: Foo) {}");
+        assert_eq!(flows, foo);
+        let (flows, ..) =
+            m("use crate::a::Foo; pub fn run(x: Foo) {} fn helper() { use crate::b::Foo; }");
+        assert_eq!(flows, foo);
+        // A primitive and a prelude type stay no type.
+        let (flows, ..) = m("fn helper() { use std::u8; } pub fn run(x: u8) {}");
+        assert_eq!(flows, [""; 0]);
+        let (flows, ..) =
+            m("fn helper() { use crate::b::Bar as String; } pub fn run(x: String) {}");
+        assert_eq!(flows, [""; 0]);
+        // A block's `pub use` exports nothing.
+        let (_, imports, reexports, lib) = m("fn helper() { pub use crate::b::Bar; }");
+        assert_eq!(imports, [r#"crate::b ["Bar"]"#]);
+        assert_eq!(reexports, [""; 0]);
+        assert_eq!(lib, ["Bar = crate::m::Bar in src/m.rs (Unresolved)"]);
+    }
+
+    #[test]
+    fn values_and_macros_prefix_no_path() {
+        const TEXT: &str = "use bytes::Bytes; pub use bytes::Buf; pub fn run(b: Bytes) {}";
+        for named in [
+            "fn helper() { fn bytes() {} }",
+            "fn helper() { mod bytes {} }",
+            "fn bytes() {}",
+            "const bytes: u8 = 0;",
+            "static bytes: u8 = 0;",
+            "macro_rules! bytes { () => {} }",
+        ] {
+            let files = analyzed(&[("lib.rs", &format!("{TEXT} {named}"))]);
+            assert_eq!(imports(&files[0]), [""; 0], "{named}");
+            assert_eq!(flows(&files[0]), ["run: bytes::Bytes in - > "], "{named}");
+            assert_eq!(
+                reexports(&files[0]),
+                ["Buf = bytes::Buf in - (External)"],
+                "{named}"
+            );
+        }
+        // A module does, whatever value shares its name; so does an enum.
+        let files = analyzed(&[
+            (
+                "lib.rs",
+                &format!(
+                    "{TEXT} mod bytes; fn bytes() {{}} pub enum Kind {{ X }} pub use Kind::X;"
+                ),
+            ),
+            ("bytes.rs", "pub struct Bytes; pub struct Buf;"),
+        ]);
+        assert_eq!(imports(&files[0]), [r#"crate::bytes ["Buf", "Bytes"]"#]);
+        assert_eq!(
+            flows(&files[0]),
+            ["run: crate::bytes::Bytes in src/bytes.rs > "]
+        );
+        assert_eq!(
+            reexports(&files[0]),
+            [
+                "Buf = crate::bytes::Buf in src/bytes.rs (Definition)",
+                "X = crate::Kind::X in src/lib.rs (Definition)",
+            ]
+        );
+        // A lone segment names any item of the module.
+        let files = analyzed(&[(
+            "lib.rs",
+            "macro_rules! mac { () => {} } pub(crate) use mac; fn f() {} pub use f as g;",
+        )]);
+        assert_eq!(
+            reexports(&files[0]),
+            [
+                "mac = crate::mac in src/lib.rs (Definition)",
+                "g = crate::f in src/lib.rs (Definition)",
+            ]
+        );
+        // A fn does not shadow an imported type of its name.
+        let files = analyzed(&[
+            ("lib.rs", "mod error; mod m;"),
+            ("error.rs", "pub enum Error {}"),
+            (
+                "m.rs",
+                "use crate::error::Error; fn Error() {} pub fn run(e: Error) {}",
+            ),
+        ]);
+        assert_eq!(
+            flows(&files[2]),
+            ["run: crate::error::Error in src/error.rs > "]
+        );
+    }
+
+    #[test]
+    fn glob_imported_module_prefix() {
+        let files = analyzed(&[
+            ("lib.rs", "mod a; mod b; mod c; mod user;"),
+            ("a.rs", "pub mod sub; pub struct Top;"),
+            ("a/sub.rs", "pub struct Foo;"),
+            ("b.rs", "pub mod sub { pub struct Foo; }"),
+            (
+                "c.rs",
+                "mod sub; pub mod inner { use super::*; pub fn f(x: sub::Foo) {} }",
+            ),
+            ("c/sub.rs", "pub struct Foo;"),
+            (
+                "user.rs",
+                "use crate::a::*;
+                pub fn f(x: sub::Foo, y: Top, z: serde_json::Value) {}
+                pub mod inline { use crate::b::*; pub fn f(x: sub::Foo) {} }
+                // A named import and the module's own item come before a glob.
+                pub mod named { use crate::a::*; use crate::b::sub; pub fn f(x: sub::Foo) {} }
+                pub mod own {
+                    use crate::a::*;
+                    pub mod sub { pub struct Foo; }
+                    pub fn f(x: sub::Foo) {}
+                }",
+            ),
+        ]);
+        let [_, _, _, _, c, _, user] = &files[..] else {
+            panic!()
+        };
+        assert_eq!(flows(c), ["f: crate::c::sub::Foo in src/c/sub.rs > "]);
+        assert_eq!(
+            flows(user),
+            [
+                "f: crate::a::sub::Foo in src/a/sub.rs, crate::a::Top in src/a.rs, \
+                 serde_json::Value in - > ",
+                "f: crate::b::sub::Foo in src/b.rs > ",
+                "f: crate::b::sub::Foo in src/b.rs > ",
+                "f: crate::user::own::sub::Foo in src/user.rs > ",
+            ]
+        );
+    }
+
+    #[test]
+    fn leading_colon_names_a_crate() {
+        let files = analyzed(&[
+            (
+                "lib.rs",
+                "mod serde;
+                use ::serde::Serialize;
+                use ::{serde::de};
+                pub use ::serde::Deserialize;
+                use ::serde as alias;
+                pub fn f(x: ::serde::Value, y: ::Lone, z: alias) {}
+                pub fn g(x: serde::Local) {}",
+            ),
+            ("serde.rs", "pub struct Local;"),
+        ]);
+        assert_eq!(imports(&files[0]), [""; 0]);
+        assert_eq!(
+            reexports(&files[0]),
+            ["Deserialize = serde::Deserialize in - (External)"]
+        );
+        assert_eq!(
+            flows(&files[0]),
+            [
+                "f: serde::Value in - > ",
+                "g: crate::serde::Local in src/serde.rs > "
+            ]
+        );
+    }
+
+    #[test]
+    fn crate_root_reexport() {
+        let files = analyzed(&[
+            (
+                "lib.rs",
+                "mod a;
+                pub use crate as root;
+                pub use crate::a as b;
+                use crate as r3;
+                pub struct Top;
+                pub fn f(x: root::Top, y: &r3::Top) {}",
+            ),
+            ("a.rs", "pub use super as up; pub use crate::root;"),
+        ]);
+        assert_eq!(
+            reexports(&files[0]),
+            [
+                "root = crate::self in src/lib.rs (Definition)",
+                "b = crate::a in src/lib.rs (Definition)",
+            ]
+        );
+        assert_eq!(
+            reexports(&files[1]),
+            [
+                "up = crate::self in src/lib.rs (Definition)",
+                "root = crate::root in src/lib.rs > crate::self in src/lib.rs (Definition)",
+            ]
+        );
+        assert_eq!(
+            flows(&files[0]),
+            ["f: crate::Top in src/lib.rs, crate::Top in src/lib.rs > "]
         );
     }
 }

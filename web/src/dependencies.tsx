@@ -2,7 +2,7 @@ import ELK, { type ElkEdgeSection, type ElkNode, type ElkPoint } from 'elkjs/lib
 import { type ReactNode, useEffect, useMemo, useState } from 'react'
 import { Canvas } from './canvas'
 import { Tag } from './flint'
-import { Switch } from './items'
+import { press, Switch } from './items'
 import type { Crate, Package } from './report'
 
 const elk = new ELK()
@@ -333,19 +333,9 @@ export function Dependencies({ crates }: { crates: Crate[] }) {
                   key={node.id}
                   className={`node ${state}`}
                   transform={`translate(${box.x} ${box.y})`}
-                  role="button"
-                  tabIndex={0}
                   aria-pressed={node === focus}
                   aria-label={`${node.name} ${node.version}`}
-                  onClick={e => {
-                    e.stopPropagation()
-                    toggle(node.id)
-                  }}
-                  onKeyDown={e => {
-                    if (e.key !== 'Enter' && e.key !== ' ') return
-                    e.preventDefault()
-                    toggle(node.id)
-                  }}
+                  {...press(() => toggle(node.id))}
                 >
                   <rect width={box.width} height={HEIGHT} />
                   <text className="fl-g-value" x={box.width / 2} y={HEIGHT / 2}>

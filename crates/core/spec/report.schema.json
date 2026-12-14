@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "rust-view report",
-  "description": "Static metrics for a cargo workspace. Paths are relative to the workspace root and `/`-separated. Test code is `#[cfg(test)]` items, `#[test]` fns, and files under `tests/`. Every per-file metric except `lines.test` and `tests` excludes test code.",
+  "description": "Static metrics for a cargo workspace. Paths are relative to the workspace root and `/`-separated. Test code is an item, associated item, field, or variant under a `cfg` that names `test` outside a `not(..)` (`#[cfg(test)]`) or under an attribute whose last path segment is `test` (`#[test]`, `#[tokio::test]`), plus files under `tests/` and files reached only through test-only `mod`s. Every per-file metric except `lines.test` and `tests` excludes test code.",
   "type": "object",
   "additionalProperties": false,
   "required": ["version", "totals", "crates"],
